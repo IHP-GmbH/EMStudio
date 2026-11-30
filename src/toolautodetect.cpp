@@ -221,7 +221,54 @@ QString findPalaceInstallRoot()
     return {};
 }
 
-QString findRoomToGds()
+QString normalizeRoomRoot(QString roomPath)
+{
+    roomPath = QDir::fromNativeSeparators(roomPath.trimmed());
+    if (roomPath.isEmpty())
+        return {};
+    QFileInfo fi(roomPath);
+    if (!fi.exists())
+        return {};
+    QDir dir = fi.isDir() ? QDir(fi.absoluteFilePath()) : fi.absoluteDir();
+    // Preferences may point at …/Room/python — converters live under the checkout root.
+    if (dir.dirName().compare(QStringLiteral("python"), Qt::CaseInsensitive) == 0)
+        dir.cdUp();
+    return QDir::fromNativeSeparators(dir.absolutePath());
+}
+
+QString findRoomToGdsUnderRoot(const QString &roomRoot)
+{
+    const QString root = normalizeRoomRoot(roomRoot);
+    if (root.isEmpty())
+        return {};
+
+    QStringList candidates;
+#ifdef Q_OS_WIN
+    const QString exeName = QStringLiteral("room_to_gds.exe");
+#else
+    const QString exeName = QStringLiteral("room_to_gds");
+#endif
+    const QStringList buildDirs = {
+        QStringLiteral("build"),
+        QStringLiteral("build-release"),
+        QStringLiteral("build-door-opt64"),
+        QStringLiteral("build-opt"),
+    };
+    for (const QString &build : buildDirs)
+        candidates << QDir(root).filePath(build + QLatin1Char('/') + exeName);
+
+    // Any other build-* sibling that already contains the converter.
+    const QFileInfoList extras = QDir(root).entryInfoList(
+        QStringList() << QStringLiteral("build*"), QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &dir : extras) {
+        const QString cand = QDir(dir.absoluteFilePath()).filePath(exeName);
+        if (!candidates.contains(cand))
+            candidates << cand;
+    }
+    return firstExistingFile(candidates);
+}
+
+QString findRoomToGds(const QMap<QString, QVariant> &prefs)
 {
     QStringList candidates;
     candidates << qEnvironmentVariable("ROOM_TO_GDS");
@@ -259,7 +306,16 @@ QString findRoomToGds()
     candidates << QStringLiteral("/usr/bin/room_to_gds");
 #endif
 
-    return firstExistingFile(candidates);
+    const QString fromCommon = firstExistingFile(candidates);
+    if (!fromCommon.isEmpty())
+        return fromCommon;
+
+    const QString underRoom = findRoomToGdsUnderRoot(
+        prefs.value(QStringLiteral("ROOM_PATH")).toString());
+    if (!underRoom.isEmpty())
+        return underRoom;
+
+    return {};
 }
 
 QString findOpenemsInstallRoot()
@@ -324,7 +380,7 @@ int fillEmptyPreferences(QMap<QString, QVariant> &prefs)
 #endif
 
     setIfEmpty(prefs, QStringLiteral("KLAYOUT_EXE"), findKlayoutExe(), &n);
-    setIfEmpty(prefs, QStringLiteral("ROOM_TO_GDS"), findRoomToGds(), &n);
+    setIfEmpty(prefs, QStringLiteral("ROOM_TO_GDS"), findRoomToGds(prefs), &n);
     setIfEmpty(prefs, QStringLiteral("ELMER_SOLVER_PATH"), findElmerSolver(), &n);
     // Do not invent PALACE_INSTALL_PATH when the user already runs via Script mode —
     // filling an empty install key confused enablement / Preference UI earlier.

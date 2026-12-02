@@ -170,49 +170,11 @@ jobs:
             fi
           done
 
-          copy_qt_soname() {
-            local src="$1"
-            [[ -n "${src}" && -e "${src}" ]] || return 0
-            case "${src}" in
-              "${QT_PREFIX}"/*|"${QT_LIBS}"/*) ;;
-              *) return 0 ;;
-            esac
-            local base soname dest
-            base="$(basename "${src}")"
-            if [[ "${base}" =~ ^(lib.+\.so\.[0-9]+) ]]; then
-              soname="${BASH_REMATCH[1]}"
-            else
-              soname="${base}"
-            fi
-            dest="dist/lib/${soname}"
-            [[ -e "${dest}" ]] && return 0
-            cp -L "${src}" "${dest}"
-          }
-
-          collect_ldd_qt() {
-            local target="$1"
-            [[ -f "${target}" ]] || return 0
-            local lib
-            while IFS= read -r lib; do
-              copy_qt_soname "${lib}"
-            done < <(ldd "${target}" | awk '/=>/{print $3}')
-          }
-
-          collect_ldd_qt dist/EMStudio.bin
-          while IFS= read -r -d '' plug; do
-            collect_ldd_qt "${plug}"
-          done < <(find dist/plugins -type f -name '*.so' -print0)
-
-          changed=1
-          while [[ "${changed}" -eq 1 ]]; do
-            changed=0
-            before="$(find dist/lib -type f | wc -l)"
-            while IFS= read -r -d '' so; do
-              collect_ldd_qt "${so}"
-            done < <(find dist/lib -type f -print0)
-            after="$(find dist/lib -type f | wc -l)"
-            [[ "${after}" -gt "${before}" ]] && changed=1
-          done
+          # Qt/ICU + Cap'n Proto (ROOM). Without capnp, bin/EMStudio fails while Door
+          # launch still works (inherits Door's LD_LIBRARY_PATH).
+          export QT_PREFIX QT_LIBS
+          chmod +x scripts/bundle_linux_runtime_libs.sh
+          ./scripts/bundle_linux_runtime_libs.sh dist dist/EMStudio.bin
 
           cat > dist/qt.conf <<'EOF'
           [Paths]
@@ -228,7 +190,7 @@ jobs:
           printf '%s\n' \
             "EMStudio Linux (${BUNDLE_LABEL}) CI build" \
             '' \
-            'Qt 5.15 runtime is bundled under ./lib and ./plugins.' \
+            'Qt 5.15 + Cap'\''n Proto (ROOM) runtimes are bundled under ./lib and ./plugins.' \
             'Built on Rocky Linux 8 (glibc 2.28) — use this artifact on' \
             'RHEL 8 / Rocky 8 / AlmaLinux 8 (and compatible).' \
             '' \
@@ -241,10 +203,15 @@ jobs:
           echo "=== glibc requirement (from EMStudio.bin) ==="
           objdump -T dist/EMStudio.bin | awk '/GLIBC_/ {print $NF}' | sort -u | tail -8 || true
           LD_LIBRARY_PATH="dist/lib" ldd dist/EMStudio.bin | tee /tmp/emstudio-ldd.txt
-          if grep -E 'not found' /tmp/emstudio-ldd.txt | grep -E 'Qt5|icu'; then
-            echo "Missing Qt/ICU libraries in the bundle" >&2
+          if grep -E 'not found' /tmp/emstudio-ldd.txt | grep -E 'Qt5|icu|capnp|libkj'; then
+            echo "Missing Qt/ICU/Cap'n Proto libraries in the bundle" >&2
             exit 1
           fi
+          ls dist/lib | grep -E '^libcapnp' || {
+            echo "Expected libcapnp* in dist/lib (ROOM link)" >&2
+            ls dist/lib >&2 || true
+            exit 1
+          }
 
       - name: Smoke-test bundled binary (headless)
         run: |
@@ -382,52 +349,11 @@ jobs:
             fi
           done
 
-          # Copy each Qt/ICU dependency once, under its soname only (cp -L).
-          # upload-artifact would otherwise store .so / .so.5 / .so.5.15* as full copies.
-          copy_qt_soname() {
-            local src="$1"
-            [[ -n "${src}" && -e "${src}" ]] || return 0
-            case "${src}" in
-              "${QT_PREFIX}"/*|"${QT_LIBS}"/*) ;;
-              *) return 0 ;;
-            esac
-            local base soname dest
-            base="$(basename "${src}")"
-            if [[ "${base}" =~ ^(lib.+\.so\.[0-9]+) ]]; then
-              soname="${BASH_REMATCH[1]}"
-            else
-              soname="${base}"
-            fi
-            dest="dist/lib/${soname}"
-            [[ -e "${dest}" ]] && return 0
-            cp -L "${src}" "${dest}"
-          }
-
-          collect_ldd_qt() {
-            local target="$1"
-            [[ -f "${target}" ]] || return 0
-            local lib
-            while IFS= read -r lib; do
-              copy_qt_soname "${lib}"
-            done < <(ldd "${target}" | awk '/=>/{print $3}')
-          }
-
-          collect_ldd_qt dist/EMStudio.bin
-          while IFS= read -r -d '' plug; do
-            collect_ldd_qt "${plug}"
-          done < <(find dist/plugins -type f -name '*.so' -print0)
-
-          # Closure: newly copied libs may need further Qt/ICU deps.
-          changed=1
-          while [[ "${changed}" -eq 1 ]]; do
-            changed=0
-            before="$(find dist/lib -type f | wc -l)"
-            while IFS= read -r -d '' so; do
-              collect_ldd_qt "${so}"
-            done < <(find dist/lib -type f -print0)
-            after="$(find dist/lib -type f | wc -l)"
-            [[ "${after}" -gt "${before}" ]] && changed=1
-          done
+          # Qt/ICU + Cap'n Proto (ROOM). Without capnp, bin/EMStudio fails while Door
+          # launch still works (inherits Door's LD_LIBRARY_PATH).
+          export QT_PREFIX QT_LIBS
+          chmod +x scripts/bundle_linux_runtime_libs.sh
+          ./scripts/bundle_linux_runtime_libs.sh dist dist/EMStudio.bin
 
           # Deploy-only qt.conf: relative plugin/lib paths for the staged bundle.
           # Source-tree qt.conf intentionally has no [Paths] Plugins override
@@ -449,7 +375,7 @@ jobs:
           printf '%s\n' \
             "EMStudio Linux (${BUNDLE_LABEL}) CI build" \
             '' \
-            'Qt 5.15 runtime is bundled under ./lib and ./plugins' \
+            'Qt 5.15 + Cap'\''n Proto (ROOM) runtimes are bundled under ./lib and ./plugins' \
             '(needed libs/plugins only; see GitHub issue #30).' \
             'glibc is NOT bundled: use ubuntu22 on Ubuntu 22.04 (glibc 2.35),' \
             'ubuntu24 on Ubuntu 24.04+ (glibc ≥ 2.38), and rocky8 on' \
@@ -473,10 +399,15 @@ jobs:
           du -sh dist dist/lib dist/plugins
           echo "=== ldd (with bundled libs) ==="
           LD_LIBRARY_PATH="dist/lib" ldd dist/EMStudio.bin | tee /tmp/emstudio-ldd.txt
-          if grep -E 'not found' /tmp/emstudio-ldd.txt | grep -E 'Qt5|icu'; then
-            echo "Missing Qt/ICU libraries in the bundle" >&2
+          if grep -E 'not found' /tmp/emstudio-ldd.txt | grep -E 'Qt5|icu|capnp|libkj'; then
+            echo "Missing Qt/ICU/Cap'n Proto libraries in the bundle" >&2
             exit 1
           fi
+          ls dist/lib | grep -E '^libcapnp' || {
+            echo "Expected libcapnp* in dist/lib (ROOM link)" >&2
+            ls dist/lib >&2 || true
+            exit 1
+          }
           echo "=== glibc requirement (from EMStudio.bin) ==="
           objdump -T dist/EMStudio.bin | awk '/GLIBC_/ {print $NF}' | sort -u | tail -5 || true
 

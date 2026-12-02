@@ -17,6 +17,8 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
+    env:
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
 
     steps:
       - name: Checkout sources
@@ -24,6 +26,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -34,16 +45,16 @@ jobs:
           arch: 'gcc_64'
           modules: 'qtcharts'
 
-      - name: Configure (qmake)
+      - name: Install build dependencies (cmake + zlib for ROOM)
         run: |
-          mkdir -p build
-          cd build
-          qmake ../EMStudio.pro
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake zlib1g-devel \
+            autoconf automake libtool pkg-config
 
-      - name: Build
+      - name: Configure + build (CMake + ROOM)
         run: |
-          cd build
-          make -j"$(nproc)"
+          chmod +x scripts/ci_cmake_with_room.sh
+          ./scripts/ci_cmake_with_room.sh build
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
@@ -52,20 +63,22 @@ jobs:
           path: |
             build/EMStudio
             build/**/EMStudio
-          if-no-files-found: warn
+          if-no-files-found: error
 
   # Portable Rocky Linux 8 bundle (glibc 2.28) for RHEL8 / Rocky8 / Alma8 hosts.
   # ubuntu22 artifacts need glibc 2.35 and will NOT run on Rocky 8.
   build-rocky8-portable:
     name: Portable Rocky Linux 8 (glibc 2.28)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     container:
       image: rockylinux:8
     # Container jobs default to /bin/sh — process substitution (< <(...)) needs bash.
     defaults:
       run:
         shell: bash -e {0}
+    env:
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
 
     steps:
       - name: Checkout sources
@@ -73,6 +86,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install build dependencies
         run: |
@@ -85,36 +107,31 @@ jobs:
           # rockylinux:8 BaseOS/AppStream skew: gcc wants newer libgcc than the image has.
           dnf -y update libgcc libstdc++ libgomp || true
           # RHEL/Rocky package is xcb-util-cursor (not Debian's libxcb-cursor).
+          # cmake + zlib-devel + autotools: required for ROOM / Cap'n Proto bootstrap.
           if ! dnf install -y \
-            gcc gcc-c++ make git which curl patchelf findutils \
+            gcc gcc-c++ make cmake git which curl patchelf findutils \
+            zlib-devel autoconf automake libtool \
             mesa-libGL-devel libX11-devel libxcb-devel \
             libxkbcommon libxkbcommon-x11 xcb-util-cursor \
             fontconfig freetype dbus-libs \
             xorg-x11-server-Xvfb \
             binutils; then
             dnf install -y --nobest \
-              gcc gcc-c++ make git which curl patchelf findutils \
+              gcc gcc-c++ make cmake git which curl patchelf findutils \
+              zlib-devel autoconf automake libtool \
               mesa-libGL-devel libX11-devel libxcb-devel \
               libxkbcommon libxkbcommon-x11 xcb-util-cursor \
               fontconfig freetype dbus-libs \
               xorg-x11-server-Xvfb \
               binutils
           fi
-          chmod +x scripts/ci_install_qt_rocky8.sh
+          chmod +x scripts/ci_install_qt_rocky8.sh scripts/ci_cmake_with_room.sh
 
       - name: Install Qt 5.15 (+ Charts)
         run: bash scripts/ci_install_qt_rocky8.sh
 
-      - name: Configure (qmake)
-        run: |
-          mkdir -p build
-          cd build
-          qmake CONFIG+=release ../EMStudio.pro
-
-      - name: Build
-        run: |
-          cd build
-          make -j"$(nproc)"
+      - name: Configure + build (CMake + ROOM)
+        run: ./scripts/ci_cmake_with_room.sh build
 
       - name: Stage Rocky 8 portable bundle
         env:
@@ -263,6 +280,8 @@ jobs:
             artifact: emstudio-linux-ubuntu24
             label: Ubuntu 24.04
     runs-on: ${{ matrix.os }}
+    env:
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
 
     steps:
       - name: Checkout sources
@@ -270,6 +289,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -284,6 +312,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            build-essential cmake zlib1g-devel \
+            autoconf automake libtool pkg-config \
             xvfb \
             libgl1-mesa-dev \
             libgl1 \
@@ -306,17 +336,10 @@ jobs:
             libxcb-xfixes0 \
             libxcb-xinerama0 \
             libxcb-xkb1
+          chmod +x scripts/ci_cmake_with_room.sh
 
-      - name: Configure (qmake)
-        run: |
-          mkdir -p build
-          cd build
-          qmake CONFIG+=release ../EMStudio.pro
-
-      - name: Build
-        run: |
-          cd build
-          make -j"$(nproc)"
+      - name: Configure + build (CMake + ROOM)
+        run: ./scripts/ci_cmake_with_room.sh build
 
       - name: Stage bundle with Qt runtime
         env:
@@ -476,6 +499,10 @@ jobs:
 
   tests-linux:
     runs-on: ubuntu-latest
+    env:
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
+      EMSTUDIO_BUILD_TESTS: 'ON'
+      EMSTUDIO_ENABLE_COVERAGE: 'ON'
 
     steps:
       - name: Checkout sources
@@ -483,6 +510,15 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -493,26 +529,25 @@ jobs:
           arch: 'gcc_64'
           modules: 'qtcharts'
 
-      - name: Install test deps (gcovr + xvfb + gds2palace)
+      - name: Install test deps (gcovr + xvfb + gds2palace + ROOM deps)
         run: |
           sudo apt-get update
           # libGLU: gmsh (pulled in by gds2palace) needs it for CDLL load on import
-          sudo apt-get install -y xvfb libglu1-mesa
+          sudo apt-get install -y xvfb libglu1-mesa \
+            build-essential cmake zlib1g-devel \
+            autoconf automake libtool pkg-config
           python3 -m pip install --upgrade pip
           python3 -m pip install gcovr
           # About Linux probe golden (no OpenEMS/Palace); pin for stable version text.
           python3 -m pip install "gds2palace==0.5.2"
+          chmod +x scripts/ci_cmake_with_room.sh
 
-      - name: Configure tests (qmake)
-        run: |
-          mkdir -p build-tests
-          cd build-tests
-          qmake ../tests/tests.pro
+      - name: Configure (CMake + ROOM)
+        run: ./scripts/ci_cmake_with_room.sh build-tests configure-only
 
       - name: Build tests
         run: |
-          cd build-tests
-          make -j"$(nproc)"
+          cmake --build build-tests --target emstudio_golden_tests -j"$(nproc)"
 
       - name: Stage runtime files for tests
         run: |
@@ -551,15 +586,27 @@ jobs:
     # Also on nightly: palace-e2e-nightly.yml. After green, drop pull_request if desired.
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.palace_e2e)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       PALACE_CI_VERSION: '0.16.0'
       PALACE_CI_TAG: palace-bin-v0.16.0
       PALACE_CI_DOCKER_IMAGE: ghcr.io/benvial/palace:v0.16.0
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
+      EMSTUDIO_BUILD_TESTS: 'ON'
+      EMSTUDIO_ENABLE_COVERAGE: 'OFF'
 
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -570,27 +617,26 @@ jobs:
           arch: 'gcc_64'
           modules: 'qtcharts'
 
-      - name: Install test deps (xvfb + scikit-rf)
+      - name: Install test deps (xvfb + scikit-rf + ROOM)
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libglu1-mesa
+          sudo apt-get install -y xvfb libglu1-mesa \
+            build-essential cmake zlib1g-devel \
+            autoconf automake libtool pkg-config
           python3 -m pip install --upgrade pip
           # Touchstone post-process only (mesh is prebaked; no gds2palace/gmsh on CI).
           python3 -m pip install "scikit-rf" numpy
+          chmod +x scripts/ci_cmake_with_room.sh
 
       - name: Pull Palace Docker image
         run: docker pull "$PALACE_CI_DOCKER_IMAGE"
 
-      - name: Configure tests (qmake)
-        run: |
-          mkdir -p build-tests-palace
-          cd build-tests-palace
-          qmake ../tests/tests.pro
+      - name: Configure (CMake + ROOM)
+        run: ./scripts/ci_cmake_with_room.sh build-tests-palace configure-only
 
       - name: Build tests
         run: |
-          cd build-tests-palace
-          make -j"$(nproc)"
+          cmake --build build-tests-palace --target emstudio_golden_tests -j"$(nproc)"
 
       - name: Stage runtime files for tests
         run: |
@@ -644,6 +690,8 @@ jobs:
 
   build-windows:
     runs-on: windows-latest
+    env:
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
 
     steps:
       - name: Checkout sources
@@ -651,6 +699,16 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        shell: bash
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt (Qt 5.15.2 MinGW 64-bit)
         uses: jurplel/install-qt-action@v4
@@ -699,51 +757,40 @@ jobs:
         shell: pwsh
         run: choco install innosetup --yes
 
-      - name: Configure (qmake)
+      - name: Configure + build (CMake + ROOM)
         shell: bash
         run: |
-          mkdir -p build
-          cd build
-          qmake CONFIG+=release ../EMStudio.pro
-
-      - name: Build (mingw32-make)
-        shell: bash
-        run: |
+          set -euxo pipefail
           which g++
           g++ -dumpmachine
-          cd build
-          mingw32-make -j"$(nproc)"
+          chmod +x scripts/ci_cmake_with_room.sh
+          ./scripts/ci_cmake_with_room.sh build
 
       - name: Deploy Qt runtime and runtime resources
-        shell: cmd
+        shell: bash
         run: |
+          set -euxo pipefail
           cd build
-          if not exist release\EMStudio.exe (
-            echo release\EMStudio.exe not found
-            dir
-            exit /b 1
-          )
-
-          rmdir /s /q dist 2>nul
-          mkdir dist
-
-          copy release\EMStudio.exe dist\
-
-          windeployqt --dir dist dist\EMStudio.exe
-
-          rem Runtime folders (scripts, keywords)
-          xcopy /E /I /Y ..\scripts  dist\scripts
-          xcopy /E /I /Y ..\keywords dist\keywords
-
-          rem Logo (also placed next to exe for KLayout)
-          if not exist dist\icons mkdir dist\icons
-          copy ..\icons\logo.png dist\icons\
-          copy ..\icons\logo.png dist\logo.png
-
-          rem HiDPI qt.conf only (no Plugins= override). windeployqt already
-          rem places platforms/ etc. next to the exe; a relative Plugins=plugins
-          rem path would break that layout.
-          copy ..\qt.conf dist\qt.conf
+          EXE=""
+          for p in EMStudio.exe release/EMStudio.exe Release/EMStudio.exe; do
+            if [[ -f "${p}" ]]; then EXE="${p}"; break; fi
+          done
+          if [[ -z "${EXE}" ]]; then
+            echo "EMStudio.exe not found" >&2
+            find . -iname 'EMStudio.exe' | head
+            exit 1
+          fi
+          rm -rf dist
+          mkdir -p dist/icons
+          cp -a "${EXE}" dist/EMStudio.exe
+          windeployqt --dir dist dist/EMStudio.exe
+          cp -a ../scripts dist/scripts
+          cp -a ../keywords dist/keywords
+          cp -a ../icons/logo.png dist/icons/
+          cp -a ../icons/logo.png dist/logo.png
+          # HiDPI qt.conf only (no Plugins= override) — see prior qmake deploy notes.
+          cp -a ../qt.conf dist/qt.conf
+          # ROOM links zlib statically from MinGW libz.a; no zlib1.dll required.
 
       - name: Stage Field viewer Python (embeddable + PyVista)
         shell: pwsh

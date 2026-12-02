@@ -1,18 +1,34 @@
-# Optional CommonDB ROOM link for EmModel (.emmodel.room) publish.
+# Required ROOM link for EmModel (.emmodel.room) publish (Output → Create).
+# All EMStudio builds (local + CI) must link ROOM. Point at a checkout with
+# -DEMSTUDIO_ROOM_SOURCE_DIR=…/Room or place Room/CommonDB next to EMStudio.
 
 set(EMSTUDIO_ROOM_SOURCE_DIR "" CACHE PATH
-    "Local CommonDB/ROOM checkout (enables EmModel Create on the Output page)")
+    "ROOM checkout (IHP-GmbH/Room; formerly CommonDB) — required")
 
+# Auto-detect: Room (current name) or legacy CommonDB checkout next to EMStudio /
+# under Documents. Explicit -DEMSTUDIO_ROOM_SOURCE_DIR=… always wins.
 if(NOT EMSTUDIO_ROOM_SOURCE_DIR)
-    if(EXISTS "${CMAKE_SOURCE_DIR}/../CommonDB/CMakeLists.txt")
-        set(EMSTUDIO_ROOM_SOURCE_DIR "${CMAKE_SOURCE_DIR}/../CommonDB")
-    elseif(DEFINED ENV{USERPROFILE}
-           AND EXISTS "$ENV{USERPROFILE}/Documents/CommonDB/CMakeLists.txt")
-        set(EMSTUDIO_ROOM_SOURCE_DIR "$ENV{USERPROFILE}/Documents/CommonDB")
-    elseif(DEFINED ENV{HOME}
-           AND EXISTS "$ENV{HOME}/Documents/CommonDB/CMakeLists.txt")
-        set(EMSTUDIO_ROOM_SOURCE_DIR "$ENV{HOME}/Documents/CommonDB")
+    set(_emstudio_room_candidates
+        "${CMAKE_SOURCE_DIR}/../Room"
+        "${CMAKE_SOURCE_DIR}/../CommonDB")
+    if(DEFINED ENV{USERPROFILE})
+        list(APPEND _emstudio_room_candidates
+            "$ENV{USERPROFILE}/Documents/Room"
+            "$ENV{USERPROFILE}/Documents/CommonDB")
     endif()
+    if(DEFINED ENV{HOME})
+        list(APPEND _emstudio_room_candidates
+            "$ENV{HOME}/Documents/Room"
+            "$ENV{HOME}/Documents/CommonDB")
+    endif()
+    foreach(_cand IN LISTS _emstudio_room_candidates)
+        if(EXISTS "${_cand}/CMakeLists.txt")
+            set(EMSTUDIO_ROOM_SOURCE_DIR "${_cand}")
+            break()
+        endif()
+    endforeach()
+    unset(_emstudio_room_candidates)
+    unset(_cand)
 endif()
 
 set(EMSTUDIO_HAS_ROOM OFF)
@@ -55,7 +71,10 @@ if(EMSTUDIO_ROOM_SOURCE_DIR AND EXISTS "${EMSTUDIO_ROOM_SOURCE_DIR}/CMakeLists.t
         message(WARNING "EMStudio: ROOM subdirectory configured but target 'room' missing")
     endif()
 else()
-    message(STATUS
-        "EMStudio: building without ROOM (EmModel Create disabled). "
-        "Set -DEMSTUDIO_ROOM_SOURCE_DIR=.../CommonDB to enable.")
+    message(FATAL_ERROR
+        "EMStudio requires ROOM (EmModel Create / .emmodel.room).\n"
+        "  Checkout https://github.com/IHP-GmbH/Room and configure with:\n"
+        "    -DEMSTUDIO_ROOM_SOURCE_DIR=/path/to/Room\n"
+        "  Or place a Room (or legacy CommonDB) checkout next to EMStudio:\n"
+        "    ../Room  or  %USERPROFILE%/Documents/Room")
 endif()

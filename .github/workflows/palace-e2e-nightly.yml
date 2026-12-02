@@ -14,15 +14,27 @@ concurrency:
 jobs:
   sim-palace:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       PALACE_CI_VERSION: '0.16.0'
       PALACE_CI_TAG: palace-bin-v0.16.0
       PALACE_CI_DOCKER_IMAGE: ghcr.io/benvial/palace:v0.16.0
+      EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
+      EMSTUDIO_BUILD_TESTS: 'ON'
+      EMSTUDIO_ENABLE_COVERAGE: 'OFF'
 
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
+
+      - name: Checkout ROOM
+        uses: actions/checkout@v4
+        with:
+          repository: IHP-GmbH/Room
+          path: .deps/Room
+
+      - name: Verify ROOM checkout
+        run: test -f .deps/Room/CMakeLists.txt
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -33,26 +45,25 @@ jobs:
           arch: 'gcc_64'
           modules: 'qtcharts'
 
-      - name: Install test deps (xvfb + scikit-rf)
+      - name: Install test deps (xvfb + scikit-rf + ROOM)
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libglu1-mesa
+          sudo apt-get install -y xvfb libglu1-mesa \
+            build-essential cmake zlib1g-devel \
+            autoconf automake libtool pkg-config
           python3 -m pip install --upgrade pip
           python3 -m pip install "scikit-rf" numpy
+          chmod +x scripts/ci_cmake_with_room.sh
 
       - name: Pull Palace Docker image
         run: docker pull "$PALACE_CI_DOCKER_IMAGE"
 
-      - name: Configure tests (qmake)
-        run: |
-          mkdir -p build-tests-palace
-          cd build-tests-palace
-          qmake ../tests/tests.pro
+      - name: Configure (CMake + ROOM)
+        run: ./scripts/ci_cmake_with_room.sh build-tests-palace configure-only
 
       - name: Build tests
         run: |
-          cd build-tests-palace
-          make -j"$(nproc)"
+          cmake --build build-tests-palace --target emstudio_golden_tests -j"$(nproc)"
 
       - name: Stage runtime files for tests
         run: |

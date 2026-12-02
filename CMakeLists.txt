@@ -31,8 +31,8 @@ if(EMSTUDIO_ENABLE_COVERAGE)
     endif()
 endif()
 
-# Explicitly set Qt5_DIR to help CMake find Qt5 configuration files
-if(NOT Qt5_DIR)
+# Local Windows default only — CI / Linux use CMAKE_PREFIX_PATH / Qt5_DIR from the env.
+if(WIN32 AND NOT Qt5_DIR AND EXISTS "C:/Qt/5.15.2/mingw81_64/lib/cmake/Qt5")
     set(Qt5_DIR "C:/Qt/5.15.2/mingw81_64/lib/cmake/Qt5")
 endif()
 
@@ -93,10 +93,13 @@ include_directories(
 )
 
 # -----------------------------------------------------------------------------
-# Optional CommonDB ROOM (EmModel Output → .emmodel.room)
+# Required ROOM (EmModel Output → .emmodel.room). Fails configure if missing.
 # -----------------------------------------------------------------------------
 
 include("${CMAKE_SOURCE_DIR}/cmake/OptionalRoom.cmake")
+if(NOT EMSTUDIO_HAS_ROOM)
+    message(FATAL_ERROR "EMSTUDIO_HAS_ROOM is OFF after OptionalRoom.cmake")
+endif()
 
 # -----------------------------------------------------------------------------
 # Sources

@@ -557,10 +557,12 @@ jobs:
 
       - name: Stage runtime files for tests
         run: |
-          cd build-tests
-          cp -R ../scripts ./scripts
-          cp -R ../keywords ./keywords
-          cp -R ../icons ./icons || true
+          # CMake puts the test binary under build-tests/tests/
+          cd build-tests/tests
+          test -x ./emstudio_golden_tests
+          cp -R ../../scripts ./scripts
+          cp -R ../../keywords ./keywords
+          cp -R ../../icons ./icons || true
 
       - name: Clean old coverage data
         run: |
@@ -569,7 +571,7 @@ jobs:
 
       - name: Run tests (headless Qt)
         run: |
-          cd build-tests
+          cd build-tests/tests
           export EMSTUDIO_TEST_PYTHON="$(command -v python3)"
           xvfb-run -a ./emstudio_golden_tests -platform offscreen
 
@@ -647,12 +649,13 @@ jobs:
 
       - name: Stage runtime files for tests
         run: |
-          cd build-tests-palace
-          cp -R ../scripts ./scripts
-          cp -R ../keywords ./keywords
-          cp -R ../icons ./icons || true
-          chmod +x ../tests/tools/palace_docker_launcher.sh
-          chmod +x ../tests/tools/palace_e2e_mesh_stub.sh
+          cd build-tests-palace/tests
+          test -x ./emstudio_golden_tests
+          cp -R ../../scripts ./scripts
+          cp -R ../../keywords ./keywords
+          cp -R ../../icons ./icons || true
+          chmod +x ../../tests/tools/palace_docker_launcher.sh
+          chmod +x ../../tests/tools/palace_e2e_mesh_stub.sh
 
       - name: Run PalaceSimE2E
         timeout-minutes: 15
@@ -664,7 +667,7 @@ jobs:
           QTEST_FUNCTION_TIMEOUT: '720000'
           PYTHONUNBUFFERED: '1'
         run: |
-          cd build-tests-palace
+          cd build-tests-palace/tests
           xvfb-run -a ./emstudio_golden_tests PalaceSimE2E -platform offscreen
 
   # Model converter + golden scripts as Python (stand-in workflows; no gmsh / openEMS).

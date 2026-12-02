@@ -68,12 +68,13 @@ jobs:
 
       - name: Stage runtime files for tests
         run: |
-          cd build-tests-palace
-          cp -R ../scripts ./scripts
-          cp -R ../keywords ./keywords
-          cp -R ../icons ./icons || true
-          chmod +x ../tests/tools/palace_docker_launcher.sh
-          chmod +x ../tests/tools/palace_e2e_mesh_stub.sh
+          cd build-tests-palace/tests
+          test -x ./emstudio_golden_tests
+          cp -R ../../scripts ./scripts
+          cp -R ../../keywords ./keywords
+          cp -R ../../icons ./icons || true
+          chmod +x ../../tests/tools/palace_docker_launcher.sh
+          chmod +x ../../tests/tools/palace_e2e_mesh_stub.sh
 
       - name: Run PalaceSimE2E
         timeout-minutes: 15
@@ -85,5 +86,5 @@ jobs:
           QTEST_FUNCTION_TIMEOUT: '720000'
           PYTHONUNBUFFERED: '1'
         run: |
-          cd build-tests-palace
+          cd build-tests-palace/tests
           xvfb-run -a ./emstudio_golden_tests PalaceSimE2E -platform offscreen

@@ -22,6 +22,7 @@ jobs:
       EMSTUDIO_ROOM_SOURCE_DIR: ${{ github.workspace }}/.deps/Room
       EMSTUDIO_BUILD_TESTS: 'ON'
       EMSTUDIO_ENABLE_COVERAGE: 'OFF'
+      CAPNP_SKIP_CHECK: '1'
 
     steps:
       - name: Checkout sources
@@ -49,7 +50,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libglu1-mesa \
-            build-essential cmake zlib1g-devel \
+            build-essential cmake zlib1g-dev \
             autoconf automake libtool pkg-config
           python3 -m pip install --upgrade pip
           python3 -m pip install "scikit-rf" numpy

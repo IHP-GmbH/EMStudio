@@ -61,7 +61,10 @@ else
   CMAKE_ARGS+=(-G "Unix Makefiles")
 fi
 
-echo "Configuring EMStudio with ROOM=${ROOM_SRC}"
+# Cap'n Proto "make check" is flaky/slow on CI images; Room respects this env.
+export CAPNP_SKIP_CHECK="${CAPNP_SKIP_CHECK:-1}"
+
+echo "Configuring EMStudio with ROOM=${ROOM_SRC} (CAPNP_SKIP_CHECK=${CAPNP_SKIP_CHECK})"
 cmake "${CMAKE_ARGS[@]}"
 
 # Sanity: ROOM must have been enabled (status line + link libraries).

@@ -167,14 +167,13 @@ void StackupEditorTest::addRemoveRow_andSave()
     QVERIFY(!tables.isEmpty());
     QTableWidget *vars = nullptr;
     for (QTableWidget *t : tables) {
-        if (t->columnCount() == 4 && t->horizontalHeaderItem(0)
-            && t->horizontalHeaderItem(0)->text().contains(QStringLiteral("Name"))) {
-            // Prefer Variables table (Name/Value/Type/Resolved)
-            if (t->horizontalHeaderItem(1)
-                && t->horizontalHeaderItem(1)->text().contains(QStringLiteral("Value"))) {
-                vars = t;
-                break;
-            }
+        // Variables: Name/Value/Type/Min/Max/List/Step/Description/Resolved (schema 3.2).
+        if (t->columnCount() >= 4 && t->horizontalHeaderItem(0)
+            && t->horizontalHeaderItem(0)->text().contains(QStringLiteral("Name"))
+            && t->horizontalHeaderItem(1)
+            && t->horizontalHeaderItem(1)->text().contains(QStringLiteral("Value"))) {
+            vars = t;
+            break;
         }
     }
     QVERIFY(vars);

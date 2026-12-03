@@ -46,6 +46,26 @@ void Dielectric::setThickness(double thickness)
     m_thickness = thickness;
 }
 
+QString Dielectric::zminRaw() const { return m_zminRaw; }
+void Dielectric::setZminRaw(const QString &raw) { m_zminRaw = raw.trimmed(); }
+
+QString Dielectric::zmaxRaw() const { return m_zmaxRaw; }
+void Dielectric::setZmaxRaw(const QString &raw) { m_zmaxRaw = raw.trimmed(); }
+
+bool Dielectric::hasAbsoluteZ() const
+{
+    return !m_zminRaw.isEmpty() || !m_zmaxRaw.isEmpty();
+}
+
+QString Dielectric::boundary() const { return m_boundary; }
+void Dielectric::setBoundary(const QString &boundary) { m_boundary = boundary.trimmed(); }
+
+QString Dielectric::boundaryDatatype() const { return m_boundaryDatatype; }
+void Dielectric::setBoundaryDatatype(const QString &datatype) { m_boundaryDatatype = datatype.trimmed(); }
+
+QString Dielectric::priorityRaw() const { return m_priorityRaw; }
+void Dielectric::setPriorityRaw(const QString &raw) { m_priorityRaw = raw.trimmed(); }
+
 QString Dielectric::reference() const { return m_reference; }
 void Dielectric::setReference(const QString &reference) { m_reference = reference; }
 

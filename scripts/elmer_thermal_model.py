@@ -49,6 +49,7 @@ settings['margin'] = 100
 settings['refined_cellsize'] = 5
 settings['meshsize_max'] = 100
 settings['elmer_thermal'] = True
+settings['heat_flux_output'] = False  # True: heat flux + temperature gradient in results (gds2palace ≥ 0.13)
 settings['no_gui'] = True
 
 # Thermal objects from GDSII marker layers (filled by EMStudio Thermal tab)

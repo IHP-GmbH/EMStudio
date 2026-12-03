@@ -35,15 +35,30 @@ struct StackupVariable {
     QString name;
     QString valueRaw;   // literal or "=expr"
     QString type;       // optional: "string", empty => number
+    QString minRaw;     // schema 3.2 Allowed values
+    QString maxRaw;
+    QString listRaw;    // semicolon-separated
+    QString stepRaw;
+    QString description;
     QString resolved;   // display string after resolve
     bool isComputed() const { return valueRaw.trimmed().startsWith(QLatin1Char('=')); }
+    bool hasAllowedValues() const
+    {
+        return !minRaw.trimmed().isEmpty() || !maxRaw.trimmed().isEmpty()
+            || !listRaw.trimmed().isEmpty();
+    }
+};
+
+struct DerivedOperand {
+    int layer = 0;
+    QString datatype;   // schema 3.2 optional GDS datatype
 };
 
 struct DerivedLayer {
     QString name;
     int layerNumber = 0;
     QString operation;          // AND/OR/XOR/NOT/SIZE
-    QList<int> operands;
+    QList<DerivedOperand> operands;
     QString sizeValue;          // for SIZE
 };
 

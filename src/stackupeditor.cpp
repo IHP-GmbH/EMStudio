@@ -29,7 +29,13 @@
 
 namespace {
 
-constexpr int kColorCol = 8;
+constexpr int kColorCol = 12; // Materials Color column (schema 3.2 materials table)
+constexpr int kVarResolvedCol = 8;
+constexpr int kDielRefCol = 8;
+constexpr int kDielRefEdgeCol = 9;
+constexpr int kLayerRefCol = 8;
+constexpr int kLayerRefEdgeCol = 9;
+
 constexpr int kNameCol = 0;
 
 /*!*******************************************************************************************************************
@@ -402,16 +408,22 @@ StackupEditor::StackupEditor(QWidget *parent)
     root->addLayout(top);
 
     m_tabs = new QTabWidget;
-    m_tblVars = makeTable({tr("Name"), tr("Value"), tr("Type"), tr("Resolved")});
+    m_tblVars = makeTable({tr("Name"), tr("Value"), tr("Type"), tr("Min"), tr("Max"),
+                           tr("List"), tr("Step"), tr("Description"), tr("Resolved")});
     m_tblMats = makeTable({tr("Name"), tr("Type"), tr("Permittivity"), tr("LossTan"),
                            tr("Conductivity"), tr("Rs"), tr("ThermalCond"),
-                           tr("ThermalTable"), tr("Color")});
-    m_tblDiels = makeTable({tr("Name"), tr("Material"), tr("Thickness"), tr("Reference"),
-                            tr("Ref. Edge"), tr("Zmin (resulting)"), tr("Zmax (resulting)")});
+                           tr("κ.xy"), tr("κ.z"), tr("ThermalTable"),
+                           tr("Table.xy"), tr("Table.z"), tr("Color")});
+    m_tblDiels = makeTable({tr("Name"), tr("Material"), tr("Thickness"), tr("Zmin"), tr("Zmax"),
+                            tr("Boundary"), tr("B.Datatype"), tr("Priority"),
+                            tr("Reference"), tr("Ref. Edge"),
+                            tr("Zmin (resulting)"), tr("Zmax (resulting)")});
     m_tblLayers = makeTable({tr("Name"), tr("Type"), tr("Material"), tr("GDS Layer"),
-                             tr("Zmin"), tr("Zmax"), tr("Reference"), tr("Ref. Edge"),
+                             tr("Datatype"), tr("Zmin"), tr("Zmax"), tr("Priority"),
+                             tr("Reference"), tr("Ref. Edge"),
                              tr("Zmin (resulting)"), tr("Zmax (resulting)")});
-    m_tblDerived = makeTable({tr("Name"), tr("GDS Layer"), tr("Operation"), tr("Operands")});
+    m_tblDerived = makeTable({tr("Name"), tr("GDS Layer"), tr("Operation"),
+                              tr("Operands (layer or layer/datatype)")});
     m_tblTables = makeTable({tr("Table"), tr("Temperature"), tr("Value")});
 
     m_colorDelegate = new StackupColorDelegate(this);
@@ -515,7 +527,7 @@ StackupEditor::StackupEditor(QWidget *parent)
     connect(m_tblVars, &QTableWidget::cellChanged, this, [this](int row, int column) {
         if (m_blockChangeSignals)
             return;
-        if (column == 1 || column == 3) {
+        if (column == 1 || column == kVarResolvedCol) {
             m_blockChangeSignals = true;
             styleVariableColorCells(row);
             m_blockChangeSignals = false;
@@ -749,24 +761,24 @@ void StackupEditor::installComboDelegates()
     m_tblDiels->setItemDelegateForColumn(
         1, new StackupComboDelegate([this]() { return materialNames(); }, this, true, false));
     m_tblDiels->setItemDelegateForColumn(
-        3, new StackupComboDelegate([this]() { return referenceCandidates(); }, this, true, true));
+        kDielRefCol, new StackupComboDelegate([this]() { return referenceCandidates(); }, this, true, true));
     m_tblDiels->setItemDelegateForColumn(
-        4, fixed({QStringLiteral("Top"), QStringLiteral("Bottom")}, false, true));
+        kDielRefEdgeCol, fixed({QStringLiteral("Top"), QStringLiteral("Bottom")}, false, true));
 
     // Layers.Type / Material / Reference / Ref.Edge
     m_tblLayers->setItemDelegateForColumn(
         1, fixed({QStringLiteral("conductor"), QStringLiteral("via"),
-                  QStringLiteral("dielectric")}, true, false));
+                  QStringLiteral("dielectric"), QStringLiteral("sheet")}, true, false));
     if (auto *h = m_tblLayers->horizontalHeaderItem(1)) {
-        h->setToolTip(tr("Layer geometry role: conductor / via / dielectric.\n"
+        h->setToolTip(tr("Layer geometry role: conductor / via / dielectric / sheet.\n"
                          "This is where vias are marked — not in Materials."));
     }
     m_tblLayers->setItemDelegateForColumn(
         2, new StackupComboDelegate([this]() { return materialNames(); }, this, true, false));
     m_tblLayers->setItemDelegateForColumn(
-        6, new StackupComboDelegate([this]() { return referenceCandidates(); }, this, true, true));
+        kLayerRefCol, new StackupComboDelegate([this]() { return referenceCandidates(); }, this, true, true));
     m_tblLayers->setItemDelegateForColumn(
-        7, fixed({QStringLiteral("Top"), QStringLiteral("Bottom")}, false, true));
+        kLayerRefEdgeCol, fixed({QStringLiteral("Top"), QStringLiteral("Bottom")}, false, true));
 
     // Derived.Operation
     m_tblDerived->setItemDelegateForColumn(
@@ -784,8 +796,8 @@ void StackupEditor::installComboDelegates()
     };
     openComboOnClick(m_tblVars, {2});
     openComboOnClick(m_tblMats, {1});
-    openComboOnClick(m_tblDiels, {1, 3, 4});
-    openComboOnClick(m_tblLayers, {1, 2, 6, 7});
+    openComboOnClick(m_tblDiels, {1, kDielRefCol, kDielRefEdgeCol});
+    openComboOnClick(m_tblLayers, {1, 2, kLayerRefCol, kLayerRefEdgeCol});
     openComboOnClick(m_tblDerived, {2});
 }
 
@@ -859,7 +871,7 @@ void StackupEditor::styleVariableColorCells(int row)
         }
     };
     paintIfHex(m_tblVars->item(row, 1));
-    paintIfHex(m_tblVars->item(row, 3));
+    paintIfHex(m_tblVars->item(row, kVarResolvedCol));
 }
 
 /*!*******************************************************************************************************************
@@ -940,7 +952,12 @@ void StackupEditor::rebuildTablesFromModel()
         setItem(m_tblVars, r, 0, v.name);
         setItem(m_tblVars, r, 1, v.valueRaw);
         setItem(m_tblVars, r, 2, v.type);
-        setItem(m_tblVars, r, 3, v.resolved, true);
+        setItem(m_tblVars, r, 3, v.minRaw);
+        setItem(m_tblVars, r, 4, v.maxRaw);
+        setItem(m_tblVars, r, 5, v.listRaw);
+        setItem(m_tblVars, r, 6, v.stepRaw);
+        setItem(m_tblVars, r, 7, v.description);
+        setItem(m_tblVars, r, kVarResolvedCol, v.resolved, true);
         styleVariableColorCells(r);
     }
 
@@ -961,8 +978,12 @@ void StackupEditor::rebuildTablesFromModel()
                                       : m.conductivityRaw());
         setItem(m_tblMats, r, 5, m.rsRaw());
         setItem(m_tblMats, r, 6, m.thermalConductivityRaw());
-        setItem(m_tblMats, r, 7, m.thermalConductivityTable());
-        setItem(m_tblMats, r, 8, m.colorHex());
+        setItem(m_tblMats, r, 7, m.thermalConductivityXyRaw());
+        setItem(m_tblMats, r, 8, m.thermalConductivityZRaw());
+        setItem(m_tblMats, r, 9, m.thermalConductivityTable());
+        setItem(m_tblMats, r, 10, m.thermalConductivityTableXy());
+        setItem(m_tblMats, r, 11, m.thermalConductivityTableZ());
+        setItem(m_tblMats, r, kColorCol, m.colorHex());
         styleColorCell(r, m.colorHex());
         styleMaterialNameCell(r, m.colorHex());
     }
@@ -973,13 +994,18 @@ void StackupEditor::rebuildTablesFromModel()
         m_tblDiels->insertRow(r);
         setItem(m_tblDiels, r, 0, d.name());
         setItem(m_tblDiels, r, 1, d.material());
-        setItem(m_tblDiels, r, 2, d.thicknessRaw().isEmpty()
+        setItem(m_tblDiels, r, 2, d.thicknessRaw().isEmpty() && !d.hasAbsoluteZ()
                                       ? QString::number(d.thickness(), 'f', 4)
                                       : d.thicknessRaw());
-        setItem(m_tblDiels, r, 3, d.reference());
-        setItem(m_tblDiels, r, 4, d.referenceEdge());
-        setItem(m_tblDiels, r, 5, QString::number(d.resolvedZmin(), 'f', 4), true);
-        setItem(m_tblDiels, r, 6, QString::number(d.resolvedZmax(), 'f', 4), true);
+        setItem(m_tblDiels, r, 3, d.zminRaw());
+        setItem(m_tblDiels, r, 4, d.zmaxRaw());
+        setItem(m_tblDiels, r, 5, d.boundary());
+        setItem(m_tblDiels, r, 6, d.boundaryDatatype());
+        setItem(m_tblDiels, r, 7, d.priorityRaw());
+        setItem(m_tblDiels, r, kDielRefCol, d.reference());
+        setItem(m_tblDiels, r, kDielRefEdgeCol, d.referenceEdge());
+        setItem(m_tblDiels, r, 10, QString::number(d.resolvedZmin(), 'f', 4), true);
+        setItem(m_tblDiels, r, 11, QString::number(d.resolvedZmax(), 'f', 4), true);
 
         // Color icon on dielectric name from its material
         QColor c;
@@ -1001,14 +1027,16 @@ void StackupEditor::rebuildTablesFromModel()
         setItem(m_tblLayers, r, 1, l.type());
         setItem(m_tblLayers, r, 2, l.material());
         setItem(m_tblLayers, r, 3, QString::number(l.layerNumber()));
-        setItem(m_tblLayers, r, 4, l.zminRaw().isEmpty() ? QString::number(l.zmin(), 'f', 4)
+        setItem(m_tblLayers, r, 4, l.datatype());
+        setItem(m_tblLayers, r, 5, l.zminRaw().isEmpty() ? QString::number(l.zmin(), 'f', 4)
                                                          : l.zminRaw());
-        setItem(m_tblLayers, r, 5, l.zmaxRaw().isEmpty() ? QString::number(l.zmax(), 'f', 4)
+        setItem(m_tblLayers, r, 6, l.zmaxRaw().isEmpty() ? QString::number(l.zmax(), 'f', 4)
                                                          : l.zmaxRaw());
-        setItem(m_tblLayers, r, 6, l.reference());
-        setItem(m_tblLayers, r, 7, l.referenceEdge());
-        setItem(m_tblLayers, r, 8, QString::number(l.zmin(), 'f', 4), true);
-        setItem(m_tblLayers, r, 9, QString::number(l.zmax(), 'f', 4), true);
+        setItem(m_tblLayers, r, 7, l.priorityRaw());
+        setItem(m_tblLayers, r, kLayerRefCol, l.reference());
+        setItem(m_tblLayers, r, kLayerRefEdgeCol, l.referenceEdge());
+        setItem(m_tblLayers, r, 10, QString::number(l.zmin(), 'f', 4), true);
+        setItem(m_tblLayers, r, 11, QString::number(l.zmax(), 'f', 4), true);
 
         QColor c;
         for (const Material &mat : m_substrate.materials()) {
@@ -1029,8 +1057,12 @@ void StackupEditor::rebuildTablesFromModel()
         setItem(m_tblDerived, r, 1, QString::number(d.layerNumber));
         setItem(m_tblDerived, r, 2, d.operation);
         QStringList ops;
-        for (int o : d.operands)
-            ops << QString::number(o);
+        for (const DerivedOperand &o : d.operands) {
+            if (o.datatype.isEmpty())
+                ops << QString::number(o.layer);
+            else
+                ops << QStringLiteral("%1/%2").arg(o.layer).arg(o.datatype);
+        }
         setItem(m_tblDerived, r, 3, ops.join(QLatin1Char(',')));
     }
 
@@ -1064,6 +1096,11 @@ void StackupEditor::collectModelFromTables()
         v.name = itemText(m_tblVars, r, 0);
         v.valueRaw = itemText(m_tblVars, r, 1);
         v.type = itemText(m_tblVars, r, 2);
+        v.minRaw = itemText(m_tblVars, r, 3);
+        v.maxRaw = itemText(m_tblVars, r, 4);
+        v.listRaw = itemText(m_tblVars, r, 5);
+        v.stepRaw = itemText(m_tblVars, r, 6);
+        v.description = itemText(m_tblVars, r, 7);
         if (!v.name.isEmpty())
             m_substrate.variables() << v;
     }
@@ -1078,8 +1115,12 @@ void StackupEditor::collectModelFromTables()
         m.setConductivityRaw(itemText(m_tblMats, r, 4));
         m.setRsRaw(itemText(m_tblMats, r, 5));
         m.setThermalConductivityRaw(itemText(m_tblMats, r, 6));
-        m.setThermalConductivityTable(itemText(m_tblMats, r, 7));
-        m.setColorHex(itemText(m_tblMats, r, 8));
+        m.setThermalConductivityXyRaw(itemText(m_tblMats, r, 7));
+        m.setThermalConductivityZRaw(itemText(m_tblMats, r, 8));
+        m.setThermalConductivityTable(itemText(m_tblMats, r, 9));
+        m.setThermalConductivityTableXy(itemText(m_tblMats, r, 10));
+        m.setThermalConductivityTableZ(itemText(m_tblMats, r, 11));
+        m.setColorHex(itemText(m_tblMats, r, kColorCol));
         if (!m.name().isEmpty())
             m_substrate.materials() << m;
     }
@@ -1090,8 +1131,13 @@ void StackupEditor::collectModelFromTables()
         d.setName(itemText(m_tblDiels, r, 0));
         d.setMaterial(itemText(m_tblDiels, r, 1));
         d.setThicknessRaw(itemText(m_tblDiels, r, 2));
-        d.setReference(itemText(m_tblDiels, r, 3));
-        d.setReferenceEdge(itemText(m_tblDiels, r, 4));
+        d.setZminRaw(itemText(m_tblDiels, r, 3));
+        d.setZmaxRaw(itemText(m_tblDiels, r, 4));
+        d.setBoundary(itemText(m_tblDiels, r, 5));
+        d.setBoundaryDatatype(itemText(m_tblDiels, r, 6));
+        d.setPriorityRaw(itemText(m_tblDiels, r, 7));
+        d.setReference(itemText(m_tblDiels, r, kDielRefCol));
+        d.setReferenceEdge(itemText(m_tblDiels, r, kDielRefEdgeCol));
         if (!d.name().isEmpty())
             m_substrate.dielectrics() << d;
     }
@@ -1103,10 +1149,12 @@ void StackupEditor::collectModelFromTables()
         l.setType(itemText(m_tblLayers, r, 1));
         l.setMaterial(itemText(m_tblLayers, r, 2));
         l.setLayerNumber(itemText(m_tblLayers, r, 3).toInt());
-        l.setZminRaw(itemText(m_tblLayers, r, 4));
-        l.setZmaxRaw(itemText(m_tblLayers, r, 5));
-        l.setReference(itemText(m_tblLayers, r, 6));
-        l.setReferenceEdge(itemText(m_tblLayers, r, 7));
+        l.setDatatype(itemText(m_tblLayers, r, 4));
+        l.setZminRaw(itemText(m_tblLayers, r, 5));
+        l.setZmaxRaw(itemText(m_tblLayers, r, 6));
+        l.setPriorityRaw(itemText(m_tblLayers, r, 7));
+        l.setReference(itemText(m_tblLayers, r, kLayerRefCol));
+        l.setReferenceEdge(itemText(m_tblLayers, r, kLayerRefEdgeCol));
         if (!l.name().isEmpty())
             m_substrate.layers() << l;
     }
@@ -1118,8 +1166,18 @@ void StackupEditor::collectModelFromTables()
         d.layerNumber = itemText(m_tblDerived, r, 1).toInt();
         d.operation = itemText(m_tblDerived, r, 2).toUpper();
         const QStringList ops = itemText(m_tblDerived, r, 3).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        for (const QString &o : ops)
-            d.operands << o.trimmed().toInt();
+        for (QString o : ops) {
+            o = o.trimmed();
+            DerivedOperand op;
+            const int slash = o.indexOf(QLatin1Char('/'));
+            if (slash > 0) {
+                op.layer = o.left(slash).toInt();
+                op.datatype = o.mid(slash + 1).trimmed();
+            } else {
+                op.layer = o.toInt();
+            }
+            d.operands << op;
+        }
         if (!d.name.isEmpty())
             m_substrate.derivedLayers() << d;
     }

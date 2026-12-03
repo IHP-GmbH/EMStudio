@@ -2,7 +2,7 @@
  *  EMStudio – GUI tool for setting up, running and analysing
  *  electromagnetic simulations with IHP PDKs.
  *
- *  Copyright (C) 2023–2025 IHP Authors
+ *  Copyright (C) 2023–2026 IHP Authors
  *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -61,6 +61,18 @@ public:
     QString             thermalConductivityTable() const;
     void                setThermalConductivityTable(const QString &table);
 
+    /*! schema 3.2: lateral (x,y) / vertical (z) thermal conductivity. */
+    QString             thermalConductivityXyRaw() const;
+    void                setThermalConductivityXyRaw(const QString &raw);
+    QString             thermalConductivityZRaw() const;
+    void                setThermalConductivityZRaw(const QString &raw);
+    QString             thermalConductivityTableXy() const;
+    void                setThermalConductivityTableXy(const QString &table);
+    QString             thermalConductivityTableZ() const;
+    void                setThermalConductivityTableZ(const QString &table);
+
+    bool                hasDirectionalThermal() const;
+
     QString             rsRaw() const;
     void                setRsRaw(const QString &raw);
 
@@ -77,6 +89,10 @@ private:
     QColor              m_color;
     QString             m_thermalConductivityRaw;
     QString             m_thermalConductivityTable;
+    QString             m_thermalConductivityXyRaw;
+    QString             m_thermalConductivityZRaw;
+    QString             m_thermalConductivityTableXy;
+    QString             m_thermalConductivityTableZ;
     QString             m_rsRaw;
 };
 

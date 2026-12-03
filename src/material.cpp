@@ -117,5 +117,25 @@ void Material::setThermalConductivityRaw(const QString &raw) { m_thermalConducti
 QString Material::thermalConductivityTable() const { return m_thermalConductivityTable; }
 void Material::setThermalConductivityTable(const QString &table) { m_thermalConductivityTable = table.trimmed(); }
 
+QString Material::thermalConductivityXyRaw() const { return m_thermalConductivityXyRaw; }
+void Material::setThermalConductivityXyRaw(const QString &raw) { m_thermalConductivityXyRaw = raw.trimmed(); }
+
+QString Material::thermalConductivityZRaw() const { return m_thermalConductivityZRaw; }
+void Material::setThermalConductivityZRaw(const QString &raw) { m_thermalConductivityZRaw = raw.trimmed(); }
+
+QString Material::thermalConductivityTableXy() const { return m_thermalConductivityTableXy; }
+void Material::setThermalConductivityTableXy(const QString &table) { m_thermalConductivityTableXy = table.trimmed(); }
+
+QString Material::thermalConductivityTableZ() const { return m_thermalConductivityTableZ; }
+void Material::setThermalConductivityTableZ(const QString &table) { m_thermalConductivityTableZ = table.trimmed(); }
+
+bool Material::hasDirectionalThermal() const
+{
+    return !m_thermalConductivityXyRaw.isEmpty()
+        || !m_thermalConductivityZRaw.isEmpty()
+        || !m_thermalConductivityTableXy.isEmpty()
+        || !m_thermalConductivityTableZ.isEmpty();
+}
+
 QString Material::rsRaw() const { return m_rsRaw; }
 void Material::setRsRaw(const QString &raw) { m_rsRaw = raw.trimmed(); }

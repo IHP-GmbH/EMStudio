@@ -2,7 +2,7 @@
  *  EMStudio – GUI tool for setting up, running and analysing
  *  electromagnetic simulations with IHP PDKs.
  *
- *  Copyright (C) 2023–2025 IHP Authors
+ *  Copyright (C) 2023–2026 IHP Authors
  *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -40,6 +40,21 @@ public:
     double              thickness() const;
     void                setThickness(double thickness);
 
+    /*! Absolute Z (schema 3.x): used instead of Thickness when set. */
+    QString             zminRaw() const;
+    void                setZminRaw(const QString &raw);
+    QString             zmaxRaw() const;
+    void                setZmaxRaw(const QString &raw);
+    bool                hasAbsoluteZ() const;
+
+    QString             boundary() const;
+    void                setBoundary(const QString &boundary);
+    QString             boundaryDatatype() const;
+    void                setBoundaryDatatype(const QString &datatype);
+
+    QString             priorityRaw() const;
+    void                setPriorityRaw(const QString &raw);
+
     QString             reference() const;
     void                setReference(const QString &reference);
 
@@ -57,6 +72,11 @@ private:
     QString             m_material;
     QString             m_thicknessRaw;
     double              m_thickness = 0.0;
+    QString             m_zminRaw;
+    QString             m_zmaxRaw;
+    QString             m_boundary;
+    QString             m_boundaryDatatype;
+    QString             m_priorityRaw;
     QString             m_reference;
     QString             m_referenceEdge;
     double              m_resolvedZmin = 0.0;

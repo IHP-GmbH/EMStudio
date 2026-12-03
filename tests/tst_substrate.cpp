@@ -355,3 +355,81 @@ void SubstrateTest::thinnestDielectric_findsMetalGapAndDielectricLayer()
     QVERIFY(qAbs(thin.thicknessUm - 0.1) < 1e-9);
     QVERIFY(thin.below == QLatin1String("MIM_DK") || thin.above == QLatin1String("MIM"));
 }
+void SubstrateTest::schema32_priorityDirectionalAndAllowedValues()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("s32.xml"));
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        QTextStream(&f)
+            << "<Stackup schemaVersion=\"3.2\">\n"
+            << "  <Variables>\n"
+            << "    <Variable Name=\"die_thickness\" Value=\"200\" Min=\"0\" Description=\"die um\" />\n"
+            << "    <Variable Name=\"mold_thickness\" Value=\"400\" Min=\"=die_thickness\" />\n"
+            << "  </Variables>\n"
+            << "  <Materials>\n"
+            << "    <Material Name=\"Mold\" Type=\"Dielectric\" ThermalConductivity=\"1.0\" Color=\"a0a0a0\"/>\n"
+            << "    <Material Name=\"Laminate\" Type=\"Dielectric\" "
+               "ThermalConductivity.xy=\"1.0\" ThermalConductivity.z=\"0.3\" Color=\"b5d68c\"/>\n"
+            << "    <Material Name=\"Met\" Type=\"Conductor\" Color=\"ff0000\"/>\n"
+            << "  </Materials>\n"
+            << "  <ELayers LengthUnit=\"um\">\n"
+            << "    <Dielectrics>\n"
+            << "      <Dielectric Name=\"Mold\" Material=\"Mold\" Zmin=\"0\" Zmax=\"=mold_thickness\" "
+               "Boundary=\"301\" Priority=\"-1\" />\n"
+            << "      <Dielectric Name=\"Die\" Material=\"Laminate\" Zmin=\"0\" Zmax=\"=die_thickness\" "
+               "Boundary=\"302\" />\n"
+            << "    </Dielectrics>\n"
+            << "    <Layers>\n"
+            << "      <Layer Name=\"Hot\" Type=\"conductor\" Material=\"Met\" Layer=\"310\" Datatype=\"20\" "
+               "Zmin=\"0\" Zmax=\"1\" Priority=\"1\" />\n"
+            << "    </Layers>\n"
+            << "    <DerivedLayers>\n"
+            << "      <DerivedLayer Name=\"OR12\" Layer=\"99\" Operation=\"OR\">\n"
+            << "        <Operand Layer=\"68\" Datatype=\"20\"/>\n"
+            << "        <Operand Layer=\"69\"/>\n"
+            << "      </DerivedLayer>\n"
+            << "    </DerivedLayers>\n"
+            << "  </ELayers>\n"
+            << "</Stackup>\n";
+    }
+
+    Substrate sub;
+    QVERIFY2(sub.parseXmlFile(path), "parse 3.2 failed");
+    QCOMPARE(sub.computeMinimumSchemaVersion(), QStringLiteral("3.2"));
+    QCOMPARE(sub.materials().at(1).thermalConductivityXyRaw(), QStringLiteral("1.0"));
+    QCOMPARE(sub.materials().at(1).thermalConductivityZRaw(), QStringLiteral("0.3"));
+    QCOMPARE(sub.dielectrics().at(0).priorityRaw(), QStringLiteral("-1"));
+    QCOMPARE(sub.dielectrics().at(0).boundary(), QStringLiteral("301"));
+    QVERIFY(sub.dielectrics().at(0).hasAbsoluteZ());
+    QCOMPARE(sub.layers().at(0).datatype(), QStringLiteral("20"));
+    QCOMPARE(sub.layers().at(0).priorityRaw(), QStringLiteral("1"));
+    QCOMPARE(sub.derivedLayers().at(0).operands.size(), 2);
+    QCOMPARE(sub.derivedLayers().at(0).operands.at(0).datatype, QStringLiteral("20"));
+    QCOMPARE(sub.variables().at(0).minRaw(), QStringLiteral("0"));
+    QCOMPARE(sub.variables().at(0).description, QStringLiteral("die um"));
+
+    QString err;
+    QVERIFY2(sub.resolve({}, &err), qPrintable(err));
+    QCOMPARE(sub.dielectrics().at(0).resolvedZmax(), 400.0);
+
+    const QString outPath = dir.filePath(QStringLiteral("s32_out.xml"));
+    QVERIFY(sub.writeXmlFile(outPath));
+
+    // Override below Min of mold (=die) must fail
+    QVERIFY(!sub.resolve({{QStringLiteral("mold_thickness"), 150}}, &err));
+    QVERIFY(err.contains(QStringLiteral("mold_thickness")));
+    Substrate again;
+    QVERIFY(again.parseXmlFile(outPath));
+    QCOMPARE(again.computeMinimumSchemaVersion(), QStringLiteral("3.2"));
+    QCOMPARE(again.materials().at(1).thermalConductivityXyRaw(), QStringLiteral("1.0"));
+    QCOMPARE(again.derivedLayers().at(0).operands.at(0).datatype, QStringLiteral("20"));
+    QFile out(outPath);
+    QVERIFY(out.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString xml = QString::fromUtf8(out.readAll());
+    QVERIFY(xml.contains(QStringLiteral("ThermalConductivity.xy")));
+    QVERIFY(xml.contains(QStringLiteral("Datatype=\"20\"")));
+    QVERIFY(xml.contains(QStringLiteral("Priority=\"-1\"")));
+}

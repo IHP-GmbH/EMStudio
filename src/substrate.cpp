@@ -186,6 +186,11 @@ bool Substrate::parseXmlFile(const QString &filePath)
             v.name = attrS(attrs, "Name");
             v.valueRaw = attrS(attrs, "Value");
             v.type = attrS(attrs, "Type");
+            v.minRaw = attrS(attrs, "Min");
+            v.maxRaw = attrS(attrs, "Max");
+            v.listRaw = attrS(attrs, "List");
+            v.stepRaw = attrS(attrs, "Step");
+            v.description = attrS(attrs, "Description");
             if (!v.name.isEmpty())
                 m_variables << v;
         } else if (name == QLatin1String("Material")) {
@@ -204,6 +209,14 @@ bool Substrate::parseXmlFile(const QString &filePath)
                 mat.setThermalConductivityRaw(attrS(attrs, "ThermalConductivity"));
             if (attrs.hasAttribute(QStringLiteral("ThermalConductivityTable")))
                 mat.setThermalConductivityTable(attrS(attrs, "ThermalConductivityTable"));
+            if (attrs.hasAttribute(QStringLiteral("ThermalConductivity.xy")))
+                mat.setThermalConductivityXyRaw(attrS(attrs, "ThermalConductivity.xy"));
+            if (attrs.hasAttribute(QStringLiteral("ThermalConductivity.z")))
+                mat.setThermalConductivityZRaw(attrS(attrs, "ThermalConductivity.z"));
+            if (attrs.hasAttribute(QStringLiteral("ThermalConductivityTable.xy")))
+                mat.setThermalConductivityTableXy(attrS(attrs, "ThermalConductivityTable.xy"));
+            if (attrs.hasAttribute(QStringLiteral("ThermalConductivityTable.z")))
+                mat.setThermalConductivityTableZ(attrS(attrs, "ThermalConductivityTable.z"));
             if (attrs.hasAttribute(QStringLiteral("Rs")))
                 mat.setRsRaw(attrS(attrs, "Rs"));
             m_materials << mat;
@@ -211,7 +224,15 @@ bool Substrate::parseXmlFile(const QString &filePath)
             Dielectric d;
             d.setName(attrS(attrs, "Name"));
             d.setMaterial(attrS(attrs, "Material"));
-            d.setThicknessRaw(attrS(attrs, "Thickness"));
+            if (attrs.hasAttribute(QStringLiteral("Thickness")))
+                d.setThicknessRaw(attrS(attrs, "Thickness"));
+            if (attrs.hasAttribute(QStringLiteral("Zmin")))
+                d.setZminRaw(attrS(attrs, "Zmin"));
+            if (attrs.hasAttribute(QStringLiteral("Zmax")))
+                d.setZmaxRaw(attrS(attrs, "Zmax"));
+            d.setBoundary(attrS(attrs, "Boundary"));
+            d.setBoundaryDatatype(attrS(attrs, "BoundaryDatatype"));
+            d.setPriorityRaw(attrS(attrs, "Priority"));
             d.setReference(attrS(attrs, "Reference"));
             d.setReferenceEdge(attrS(attrs, "ReferenceEdge"));
             m_dielectrics << d;
@@ -224,6 +245,8 @@ bool Substrate::parseXmlFile(const QString &filePath)
             lay.setZmaxRaw(attrS(attrs, "Zmax", QStringLiteral("0")));
             lay.setMaterial(attrS(attrs, "Material"));
             lay.setLayerNumber(attrI(attrs, "Layer"));
+            lay.setDatatype(attrS(attrs, "Datatype"));
+            lay.setPriorityRaw(attrS(attrs, "Priority"));
             lay.setReference(attrS(attrs, "Reference"));
             lay.setReferenceEdge(attrS(attrs, "ReferenceEdge"));
             m_layers << lay;
@@ -235,8 +258,12 @@ bool Substrate::parseXmlFile(const QString &filePath)
             dl.sizeValue = attrS(attrs, "Size");
             m_derivedLayers << dl;
         } else if (name == QLatin1String("Operand")) {
-            if (!m_derivedLayers.isEmpty())
-                m_derivedLayers.last().operands << attrI(attrs, "Layer");
+            if (!m_derivedLayers.isEmpty()) {
+                DerivedOperand op;
+                op.layer = attrI(attrs, "Layer");
+                op.datatype = attrS(attrs, "Datatype");
+                m_derivedLayers.last().operands << op;
+            }
         } else if (name == QLatin1String("Table")) {
             ThermalTable t;
             t.name = attrS(attrs, "Name");
@@ -296,6 +323,16 @@ bool Substrate::writeXmlFile(const QString &filePath) const
             xml.writeAttribute(QStringLiteral("Value"), v.valueRaw);
             if (!v.type.isEmpty())
                 xml.writeAttribute(QStringLiteral("Type"), v.type);
+            if (!v.minRaw.isEmpty())
+                xml.writeAttribute(QStringLiteral("Min"), v.minRaw);
+            if (!v.maxRaw.isEmpty())
+                xml.writeAttribute(QStringLiteral("Max"), v.maxRaw);
+            if (!v.listRaw.isEmpty())
+                xml.writeAttribute(QStringLiteral("List"), v.listRaw);
+            if (!v.stepRaw.isEmpty())
+                xml.writeAttribute(QStringLiteral("Step"), v.stepRaw);
+            if (!v.description.isEmpty())
+                xml.writeAttribute(QStringLiteral("Description"), v.description);
         }
         xml.writeEndElement();
     }
@@ -320,6 +357,14 @@ bool Substrate::writeXmlFile(const QString &filePath) const
             xml.writeAttribute(QStringLiteral("ThermalConductivity"), mat.thermalConductivityRaw());
         if (!mat.thermalConductivityTable().isEmpty())
             xml.writeAttribute(QStringLiteral("ThermalConductivityTable"), mat.thermalConductivityTable());
+        if (!mat.thermalConductivityXyRaw().isEmpty())
+            xml.writeAttribute(QStringLiteral("ThermalConductivity.xy"), mat.thermalConductivityXyRaw());
+        if (!mat.thermalConductivityZRaw().isEmpty())
+            xml.writeAttribute(QStringLiteral("ThermalConductivity.z"), mat.thermalConductivityZRaw());
+        if (!mat.thermalConductivityTableXy().isEmpty())
+            xml.writeAttribute(QStringLiteral("ThermalConductivityTable.xy"), mat.thermalConductivityTableXy());
+        if (!mat.thermalConductivityTableZ().isEmpty())
+            xml.writeAttribute(QStringLiteral("ThermalConductivityTable.z"), mat.thermalConductivityTableZ());
         if (!mat.colorHex().isEmpty())
             xml.writeAttribute(QStringLiteral("Color"), mat.colorHex());
     }
@@ -338,10 +383,25 @@ bool Substrate::writeXmlFile(const QString &filePath) const
                 xml.writeAttribute(QStringLiteral("ReferenceEdge"), d.referenceEdge());
         }
         xml.writeAttribute(QStringLiteral("Material"), d.material());
-        xml.writeAttribute(QStringLiteral("Thickness"),
-                           d.thicknessRaw().isEmpty()
-                               ? QString::number(d.thickness(), 'f', 4)
-                               : d.thicknessRaw());
+        if (d.hasAbsoluteZ()) {
+            xml.writeAttribute(QStringLiteral("Zmin"),
+                               d.zminRaw().isEmpty() ? QString::number(d.resolvedZmin(), 'f', 4)
+                                                     : d.zminRaw());
+            xml.writeAttribute(QStringLiteral("Zmax"),
+                               d.zmaxRaw().isEmpty() ? QString::number(d.resolvedZmax(), 'f', 4)
+                                                     : d.zmaxRaw());
+        } else {
+            xml.writeAttribute(QStringLiteral("Thickness"),
+                               d.thicknessRaw().isEmpty()
+                                   ? QString::number(d.thickness(), 'f', 4)
+                                   : d.thicknessRaw());
+        }
+        if (!d.boundary().isEmpty())
+            xml.writeAttribute(QStringLiteral("Boundary"), d.boundary());
+        if (!d.boundaryDatatype().isEmpty())
+            xml.writeAttribute(QStringLiteral("BoundaryDatatype"), d.boundaryDatatype());
+        if (!d.priorityRaw().isEmpty())
+            xml.writeAttribute(QStringLiteral("Priority"), d.priorityRaw());
     }
     xml.writeEndElement();
 
@@ -365,12 +425,16 @@ bool Substrate::writeXmlFile(const QString &filePath) const
         }
         xml.writeAttribute(QStringLiteral("Material"), lay.material());
         xml.writeAttribute(QStringLiteral("Layer"), QString::number(lay.layerNumber()));
+        if (!lay.datatype().isEmpty())
+            xml.writeAttribute(QStringLiteral("Datatype"), lay.datatype());
         xml.writeAttribute(QStringLiteral("Zmin"),
                            lay.zminRaw().isEmpty() ? QString::number(lay.zmin(), 'f', 4)
                                                    : lay.zminRaw());
         xml.writeAttribute(QStringLiteral("Zmax"),
                            lay.zmaxRaw().isEmpty() ? QString::number(lay.zmax(), 'f', 4)
                                                    : lay.zmaxRaw());
+        if (!lay.priorityRaw().isEmpty())
+            xml.writeAttribute(QStringLiteral("Priority"), lay.priorityRaw());
     }
     xml.writeEndElement();
 
@@ -383,9 +447,11 @@ bool Substrate::writeXmlFile(const QString &filePath) const
             xml.writeAttribute(QStringLiteral("Operation"), dl.operation);
             if (!dl.sizeValue.isEmpty())
                 xml.writeAttribute(QStringLiteral("Size"), dl.sizeValue);
-            for (int op : dl.operands) {
+            for (const DerivedOperand &op : dl.operands) {
                 xml.writeEmptyElement(QStringLiteral("Operand"));
-                xml.writeAttribute(QStringLiteral("Layer"), QString::number(op));
+                xml.writeAttribute(QStringLiteral("Layer"), QString::number(op.layer));
+                if (!op.datatype.isEmpty())
+                    xml.writeAttribute(QStringLiteral("Datatype"), op.datatype);
             }
             xml.writeEndElement();
         }
@@ -485,6 +551,70 @@ bool Substrate::resolveVariables(const QHash<QString, QVariant> &overrides,
         }
     }
 
+    // schema 3.2: Allowed values (Min/Max/List), checked after resolve
+    for (const StackupVariable &v : m_variables) {
+        if (!v.hasAllowedValues() || !vars.contains(v.name))
+            continue;
+        const QVariant val = vars.value(v.name);
+        if (!v.listRaw.trimmed().isEmpty()) {
+            const QStringList allowed = v.listRaw.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+            const QString text = val.toString().trimmed();
+            bool okNum = false;
+            const double dVal = val.toDouble(&okNum);
+            bool match = false;
+            for (QString a : allowed) {
+                a = a.trimmed();
+                bool aOk = false;
+                const double aNum = a.toDouble(&aOk);
+                if (okNum && aOk) {
+                    if (qFuzzyCompare(1.0 + dVal, 1.0 + aNum)) {
+                        match = true;
+                        break;
+                    }
+                } else if (text.compare(a, Qt::CaseSensitive) == 0) {
+                    match = true;
+                    break;
+                }
+            }
+            if (!match) {
+                if (error) {
+                    *error = QStringLiteral("Variable \"%1\": value %2 is not allowed, it must be one of %3")
+                                 .arg(v.name, text, allowed.join(QLatin1String(", ")));
+                }
+                return false;
+            }
+            continue;
+        }
+
+        auto evalBound = [&](const QString &raw, double *out) -> bool {
+            if (raw.trimmed().isEmpty())
+                return false;
+            QString err;
+            return StackupExpr::evalNumber(raw, vars, out, &err);
+        };
+        double minV = 0.0, maxV = 0.0;
+        const bool hasMin = evalBound(v.minRaw, &minV);
+        const bool hasMax = evalBound(v.maxRaw, &maxV);
+        bool okNum = false;
+        const double dVal = val.toDouble(&okNum);
+        if (!okNum)
+            continue;
+        if (hasMin && dVal < minV) {
+            if (error) {
+                *error = QStringLiteral("Variable \"%1\": %2 is below its minimum %3")
+                             .arg(v.name, QString::number(dVal), QString::number(minV));
+            }
+            return false;
+        }
+        if (hasMax && dVal > maxV) {
+            if (error) {
+                *error = QStringLiteral("Variable \"%1\": %2 is above its maximum %3")
+                             .arg(v.name, QString::number(dVal), QString::number(maxV));
+            }
+            return false;
+        }
+    }
+
     *outVars = vars;
     return true;
 }
@@ -512,23 +642,42 @@ bool Substrate::resolveGeometry(const QHash<QString, QVariant> &vars, QString *e
         m_substrateOffset = off;
     }
 
-    // Resolve dielectric thicknesses
+    // Resolve dielectric thicknesses / absolute Z
     for (Dielectric &d : m_dielectrics) {
-        double t = 0.0;
-        if (!evalT(d.thicknessRaw().isEmpty() ? QString::number(d.thickness())
-                                              : d.thicknessRaw(),
-                   &t))
-            return false;
-        d.setThickness(t);
+        if (d.hasAbsoluteZ()) {
+            double z0 = 0.0, z1 = 0.0;
+            if (!evalT(d.zminRaw().isEmpty() ? QStringLiteral("0") : d.zminRaw(), &z0)
+                || !evalT(d.zmaxRaw().isEmpty() ? QStringLiteral("0") : d.zmaxRaw(), &z1))
+                return false;
+            d.setResolvedZmin(z0);
+            d.setResolvedZmax(z1);
+            d.setThickness(z1 - z0);
+        } else {
+            double t = 0.0;
+            if (!evalT(d.thicknessRaw().isEmpty() ? QString::number(d.thickness())
+                                                  : d.thicknessRaw(),
+                       &t))
+                return false;
+            d.setThickness(t);
+        }
     }
 
     const bool hasDielectricRefs = std::any_of(
         m_dielectrics.begin(), m_dielectrics.end(),
         [](const Dielectric &d) { return !d.reference().isEmpty(); });
+    const bool anyAbsoluteDiel = std::any_of(
+        m_dielectrics.begin(), m_dielectrics.end(),
+        [](const Dielectric &d) { return d.hasAbsoluteZ(); });
 
     QHash<QString, QPair<double, double>> dielBounds; // name -> (zmin,zmax)
 
-    if (!hasDielectricRefs) {
+    // Absolute-Z dielectrics already have resolved bounds
+    for (Dielectric &d : m_dielectrics) {
+        if (d.hasAbsoluteZ())
+            dielBounds.insert(d.name(), qMakePair(d.resolvedZmin(), d.resolvedZmax()));
+    }
+
+    if (!hasDielectricRefs && !anyAbsoluteDiel) {
         // Legacy: reverse stack from bottom (after reversing file order which is top-first)
         QList<Dielectric> bottomUp = m_dielectrics;
         std::reverse(bottomUp.begin(), bottomUp.end());
@@ -546,13 +695,22 @@ bool Substrate::resolveGeometry(const QHash<QString, QVariant> &vars, QString *e
                 d.setResolvedZmax(dielBounds.value(d.name()).second);
             }
         }
-    } else {
+    } else if (hasDielectricRefs || anyAbsoluteDiel) {
         QSet<QString> placed;
+        for (Dielectric &d : m_dielectrics) {
+            if (d.hasAbsoluteZ())
+                placed.insert(d.name());
+        }
         for (int pass = 0; pass < m_dielectrics.size() + 2; ++pass) {
             bool progress = false;
             for (Dielectric &d : m_dielectrics) {
                 if (placed.contains(d.name()))
                     continue;
+                if (d.hasAbsoluteZ()) {
+                    placed.insert(d.name());
+                    progress = true;
+                    continue;
+                }
 
                 if (d.reference().isEmpty()) {
                     // Same frame as the legacy branch: Layer Z values are relative to the
@@ -794,6 +952,7 @@ QList<StackupVariable> Substrate::overridableVariables() const
 
 QString Substrate::computeMinimumSchemaVersion() const
 {
+    bool needs32 = false;
     bool needs31 = !m_variables.isEmpty();
     bool needs30 = !m_derivedLayers.isEmpty();
 
@@ -801,25 +960,44 @@ QString Substrate::computeMinimumSchemaVersion() const
         return s.trimmed().startsWith(QLatin1Char('='));
     };
 
+    for (const StackupVariable &v : m_variables) {
+        if (v.hasAllowedValues() || !v.description.trimmed().isEmpty()
+            || !v.stepRaw.trimmed().isEmpty())
+            needs32 = true;
+    }
     for (const Dielectric &d : m_dielectrics) {
         if (!d.reference().isEmpty())
             needs30 = true;
-        if (looksExpr(d.thicknessRaw()))
+        if (looksExpr(d.thicknessRaw()) || looksExpr(d.zminRaw()) || looksExpr(d.zmaxRaw()))
             needs31 = true;
+        if (!d.priorityRaw().isEmpty() || !d.boundaryDatatype().isEmpty())
+            needs32 = true;
     }
     for (const Layer &l : m_layers) {
         if (!l.reference().isEmpty())
             needs30 = true;
         if (looksExpr(l.zminRaw()) || looksExpr(l.zmaxRaw()))
             needs31 = true;
+        if (!l.datatype().isEmpty() || !l.priorityRaw().isEmpty())
+            needs32 = true;
     }
     for (const Material &m : m_materials) {
         if (looksExpr(m.permittivityRaw()) || looksExpr(m.conductivityRaw())
             || looksExpr(m.lossTangentRaw()) || looksExpr(m.thermalConductivityTable())
             || looksExpr(m.thermalConductivityRaw()))
             needs31 = true;
+        if (m.hasDirectionalThermal())
+            needs32 = true;
+    }
+    for (const DerivedLayer &dl : m_derivedLayers) {
+        for (const DerivedOperand &op : dl.operands) {
+            if (!op.datatype.isEmpty())
+                needs32 = true;
+        }
     }
 
+    if (needs32)
+        return QStringLiteral("3.2");
     if (needs31)
         return QStringLiteral("3.1");
     if (needs30)

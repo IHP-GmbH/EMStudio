@@ -23,6 +23,7 @@ private slots:
     void resolve_dielectricAndLayerReferences();
     void resolve_dielectricReferencesApplySubstrateOffset();
     void thinnestDielectric_findsMetalGapAndDielectricLayer();
+    void schema32_priorityDirectionalAndAllowedValues();
 };
 
 #endif // TST_SUBSTRATE_H

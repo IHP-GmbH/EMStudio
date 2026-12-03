@@ -64,6 +64,12 @@ void Layer::setMaterial(const QString &material) { m_material = material; }
 int Layer::layerNumber() const { return m_layerNumber; }
 void Layer::setLayerNumber(int number) { m_layerNumber = number; }
 
+QString Layer::datatype() const { return m_datatype; }
+void Layer::setDatatype(const QString &datatype) { m_datatype = datatype.trimmed(); }
+
+QString Layer::priorityRaw() const { return m_priorityRaw; }
+void Layer::setPriorityRaw(const QString &raw) { m_priorityRaw = raw.trimmed(); }
+
 QString Layer::reference() const { return m_reference; }
 void Layer::setReference(const QString &reference) { m_reference = reference; }
 

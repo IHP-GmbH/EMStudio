@@ -13,5 +13,6 @@ refined_cellsize	Fine mesh size near conductors and heat sources, in project uni
 meshsize_max	Coarsest mesh size, in project units	Mesh size and accuracy	70
 elmer_thermal	True|False, thermal flow instead of EM (set by EMStudio)	Thermal	False
 iterative	True|False, iterative linear solver instead of the direct solver	Thermal	True
+heat_flux_output	True|False, also write heat flux (W/m²) and temperature gradient (K/m) into the result file (needs gds2palace ≥ 0.13)	Thermal	False
 margin	Air margin around the layout, in project units	Simulation boundary		yes
 fill_factor_correction	True|False, scale merged via heat conductivity by the via fill factor (needs merge_polygon_size > 0)	Conductor modelling	False

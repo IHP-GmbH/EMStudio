@@ -414,7 +414,7 @@ If PyVista is missing, the Field panel shows a short hint and the Log window pri
 
 See screenshots under [Elmer (EM and Thermal)](#elmer-em-and-thermal) (`field.png` / `field3d.png`).
 
-Before leaving any tab, save your changes using File > Save or Ctrl+S
+Before leaving any tab, save your changes using File > Save or Ctrl+S 
 
 <img src="./doc/png/crossref.png" alt="Substrate stack and layout cross-reference" width="700">
 

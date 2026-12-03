@@ -2,7 +2,7 @@
  *  EMStudio – GUI tool for setting up, running and analysing
  *  electromagnetic simulations with IHP PDKs.
  *
- *  Copyright (C) 2023–2025 IHP Authors
+ *  Copyright (C) 2023–2026 IHP Authors
  *
  *  This program is free software: you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -52,6 +52,14 @@ public:
     int                 layerNumber() const;
     void                setLayerNumber(int number);
 
+    /*! schema 3.2: GDS datatype this layer is read from (empty = purposelist). */
+    QString             datatype() const;
+    void                setDatatype(const QString &datatype);
+
+    /*! schema 3.2: overlap priority (higher wins); empty = default 0. */
+    QString             priorityRaw() const;
+    void                setPriorityRaw(const QString &raw);
+
     QString             reference() const;
     void                setReference(const QString &reference);
 
@@ -67,6 +75,8 @@ private:
     double              m_zmax = 0.0;
     QString             m_material;
     int                 m_layerNumber = 0;
+    QString             m_datatype;
+    QString             m_priorityRaw;
     QString             m_reference;
     QString             m_referenceEdge;
 };

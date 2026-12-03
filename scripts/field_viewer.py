@@ -78,6 +78,11 @@ try:
     from PySide6.QtCore import Qt, QObject, QThread, QTimer, Signal, QEvent, QPoint
     from PySide6.QtGui import QShortcut, QKeySequence, QColor, QIcon, QMouseEvent
     from pyvistaqt import QtInteractor
+    # VTK 9.6 moved GetDimension to vtkCellTypeUtilities (warning on every load).
+    try:
+        from vtkmodules.vtkCommonDataModel import vtkCellTypeUtilities as vtkCellTypes
+    except ImportError:
+        from vtkmodules.vtkCommonDataModel import vtkCellTypes
     from vtkmodules.vtkRenderingCore import (
         vtkActor2D, vtkCellPicker, vtkCoordinate, vtkPolyDataMapper2D,
     )
@@ -115,16 +120,29 @@ _MARKER_DOT_STYLE = ((13, (0.0, 0.0, 0.0)), (9, (1.0, 0.0, 1.0)))
 _SLIDER_STEPS = 1_000_000
 _SCREENSHOT_WINDOW_SIZE = (1280, 960)
 
-_ARROW_SIZE_DEFAULT_PERCENT = 8
+_ARROW_SIZE_DEFAULT_PERCENT = 2
 _ARROW_SIZE_STEP_PERCENT = 0.2
 _ARROW_SIZE_MIN_PERCENT = 0.2
 _ARROW_SIZE_MAX_PERCENT = 10
-# Shortest arrow is this fraction of the longest (log-magnitude mapping).
+# Shortest arrow is this fraction of the longest (Scaled / Log modes).
 _ARROW_MIN_LENGTH_RATIO = 0.15
-# Glyph decimation tolerance as a multiple of the arrow-size fraction.
+# Glyph decimation spacing as a multiple of the arrow-size fraction.
 _ARROW_DECIMATION_RATIO = 0.25
+# Arrow length modes (dropdown next to Show arrows, --arrow-length).
+ARROW_LENGTH_MODES = (
+    ("fixed", "Fixed"),
+    ("scaled", "Scaled"),
+    ("log2", "Log 2 decades"),
+    ("log3", "Log 3 decades"),
+    ("log4", "Log 4 decades"),
+)
+_ARROW_LOG_DECADES = {"log2": 2, "log3": 3, "log4": 4}
 
 _GLYPH_SCALE_KEY = "_glyph_arrow_length"
+# Elmer volume cells (boundary triangles have GeometryIds that are not body ids).
+_VOLUME_CELL_TYPES = (pv.CellType.TETRA, pv.CellType.QUADRATIC_TETRA)
+# Clip at layer top/bottom: inset so the plane is not exactly on a body face.
+_LAYER_CLIP_INSET = 0.01
 
 
 def _find_icon(explicit: str | None) -> str | None:
@@ -170,12 +188,112 @@ def _exact_clip_by_axis(mesh, axis, position, sign, slice_only=False):
     return kept
 
 
+def arrow_lengths(magnitudes, mode, max_length, clim=None, use_log=False):
+    """Which points get an arrow, and how long, for one arrow length mode.
+
+    Qt-free so it can be tested alone. Returns ``(keep, lengths)`` — a boolean
+    mask and the lengths of the kept points — or ``(None, None)`` when nothing
+    can be drawn.
+    """
+    magnitudes = np.asarray(magnitudes, dtype=float)
+    if magnitudes.size == 0:
+        return None, None
+    peak = float(magnitudes.max())
+    if mode == "fixed":
+        keep = magnitudes > 0
+        if not keep.any():
+            return None, None
+        return keep, np.full(int(keep.sum()), float(max_length))
+    if mode == "scaled":
+        lo, hi = clim if clim is not None else (float(magnitudes.min()), peak)
+        if hi <= lo:
+            return None, None
+        keep = magnitudes >= lo
+        if not keep.any():
+            return None, None
+        kept = np.clip(magnitudes[keep], lo, hi)
+        if use_log and lo > 0:
+            normalized = np.log10(kept / lo) / np.log10(hi / lo)
+        else:
+            normalized = (kept - lo) / (hi - lo)
+    elif mode in _ARROW_LOG_DECADES:
+        if peak <= 0:
+            return None, None
+        decades = _ARROW_LOG_DECADES[mode]
+        keep = magnitudes >= peak * 10.0 ** (-decades)
+        normalized = 1.0 + np.log10(magnitudes[keep] / peak) / decades
+    else:
+        raise ValueError(f"unknown arrow length mode {mode!r}")
+    return keep, max_length * (_ARROW_MIN_LENGTH_RATIO
+                               + (1.0 - _ARROW_MIN_LENGTH_RATIO) * normalized)
+
+
 def _outer_surface(mesh):
     """Outer surface with point data (pyvista < 0.47 has no algorithm keyword)."""
     try:
         return mesh.extract_surface(algorithm="dataset_surface")
     except TypeError:
         return mesh.extract_surface()
+
+
+def _visible_surface(mesh):
+    """Outer surface without coincident face pairs between Elmer bodies.
+
+    Discontinuous Bodies write a node copy per body, so each material interface
+    is a pair of faces; drawn at a clip they fight the cut face (shards). Faces
+    whose corners all coincide are dropped. Elmer boundary triangles are
+    filtered out first so they do not cut a hole in the outer face.
+    """
+    if not isinstance(mesh, pv.UnstructuredGrid) or mesh.n_cells == 0:
+        return mesh
+    types = np.unique(mesh.celltypes)
+    solid = [t for t in types if vtkCellTypes.GetDimension(int(t)) == 3]
+    if solid and len(solid) < len(types):
+        mesh = mesh.extract_cells(np.flatnonzero(np.isin(mesh.celltypes, solid)))
+    surface = _outer_surface(mesh).triangulate()
+    if surface.n_cells == 0:
+        return surface
+    faces = surface.regular_faces
+    points = np.asarray(surface.points, dtype=np.float64)
+    scale = max(float(np.ptp(points, axis=0).max()), 1e-30) * 1e-9
+    grid = np.round((points - points.min(axis=0)) / scale).astype(np.uint64)
+    with np.errstate(over="ignore"):
+        point_key = (grid[:, 0] * np.uint64(0x9E3779B97F4A7C15)
+                     ^ grid[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F)
+                     ^ grid[:, 2] * np.uint64(0x165667B19E3779F9))
+        corners = np.sort(point_key[faces], axis=1)
+        face_key = (corners[:, 0] * np.uint64(0x9E3779B97F4A7C15)
+                    ^ corners[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F)
+                    ^ corners[:, 2] * np.uint64(0x27D4EB2F165667C5))
+    _, first, counts = np.unique(face_key, return_inverse=True, return_counts=True)
+    single = counts[first] == 1
+    if single.all():
+        return surface
+    return _outer_surface(surface.extract_cells(np.flatnonzero(single)))
+
+
+def _body_z_ranges(mesh, body_names):
+    """``[(name, zmin, zmax)]`` for Elmer bodies from volume GeometryIds, top down."""
+    if mesh is None or not body_names or "GeometryIds" not in mesh.cell_data:
+        return []
+    volume = np.isin(np.asarray(mesh.celltypes), _VOLUME_CELL_TYPES)
+    if not volume.any():
+        return []
+    offsets = np.asarray(mesh.cell_offsets if hasattr(mesh, "cell_offsets") else mesh.offset)
+    connectivity = np.asarray(mesh.cell_connectivity)
+    z = np.asarray(mesh.points)[connectivity, 2]
+    starts = offsets[:-1]
+    cell_zmin = np.minimum.reduceat(z, starts)[volume]
+    cell_zmax = np.maximum.reduceat(z, starts)[volume]
+    body = np.asarray(mesh.cell_data["GeometryIds"]).ravel()[volume]
+    ranges = []
+    for body_id in np.unique(body):
+        name = body_names.get(int(body_id))
+        if name is None:
+            continue
+        in_body = body == body_id
+        ranges.append((name, float(cell_zmin[in_body].min()), float(cell_zmax[in_body].max())))
+    return sorted(ranges, key=lambda r: (-r[2], -r[1]))
 
 
 def _same_extent(a, b, tolerance=0.01):
@@ -307,6 +425,9 @@ class FieldViewerWindow(QDialog):
         self._clipped_mesh_cache = None
         self._clipped_mesh_cache_key = None
         self._redraw_scheduled = False
+        # (display_mesh identity, visible surface) so redraws skip re-extract.
+        self._render_surface_cache = (None, None)
+        self._layer_ranges = []
 
         # Value markers: {"id", "pos" (native coords), "value"}; ids restart after Clear.
         self._markers = []
@@ -426,6 +547,8 @@ class FieldViewerWindow(QDialog):
         self.clip_slider.setValue(_SLIDER_STEPS // 2)
         self.clip_slider.valueChanged.connect(self._on_clip_slider_changed)
         self.clip_slider.sliderReleased.connect(self._schedule_redraw)
+        self.clip_slider.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.clip_slider.customContextMenuRequested.connect(self._show_layer_menu)
         clip_layout.addWidget(self.clip_slider)
         clip_layout.addStretch()
         clip_group.setLayout(clip_layout)
@@ -459,7 +582,7 @@ class FieldViewerWindow(QDialog):
         self.arrow_size_slider.sliderReleased.connect(self._schedule_redraw)
         display_layout.addWidget(self.arrow_size_slider)
 
-        def _swatch_row(attr_name, checkbox):
+        def _swatch_row(attr_name, checkbox, extra_widget=None):
             swatch = self._plain_button()
             swatch.setFixedSize(18, 18)
             swatch.setToolTip("Choose color")
@@ -468,13 +591,22 @@ class FieldViewerWindow(QDialog):
             row = QHBoxLayout()
             row.addWidget(swatch)
             row.addWidget(checkbox)
+            if extra_widget is not None:
+                row.addWidget(extra_widget)
             row.addStretch()
             display_layout.addLayout(row)
 
         self.show_vectors_cb = QCheckBox("Show arrows")
         self.show_vectors_cb.setEnabled(False)
         self.show_vectors_cb.toggled.connect(self._on_redraw_needed)
-        _swatch_row("_arrow_color", self.show_vectors_cb)
+        self.arrow_length_combo = QComboBox()
+        for key, label in ARROW_LENGTH_MODES:
+            self.arrow_length_combo.addItem(label, key)
+        self.arrow_length_combo.setEnabled(False)
+        self.arrow_length_combo.currentIndexChanged.connect(self._on_redraw_needed)
+        self.show_vectors_cb.toggled.connect(lambda _checked: self._update_arrow_length_state())
+        _swatch_row("_arrow_color", self.show_vectors_cb, self.arrow_length_combo)
+        self._update_arrow_length_state()
         self.show_edges_cb = QCheckBox("Overlay mesh")
         self.show_edges_cb.toggled.connect(self._on_redraw_needed)
         _swatch_row("_edge_color", self.show_edges_cb)
@@ -731,8 +863,9 @@ class FieldViewerWindow(QDialog):
         return values
 
     def _is_temperature(self):
-        entry = self._entries.get(self._current_array() or "")
-        return bool(entry and entry.symbol == "temperature")
+        # Not "temperature flux" / "temperature grad" (gds2palace heat_flux_output).
+        return (self.source == field_io.ELMER_THERMAL
+                and field_io.is_temperature_array(self._current_array()))
 
     def _on_temp_unit_changed(self, _index=None):
         self._temp_unit = self.temp_unit_combo.currentData() or "K"
@@ -751,10 +884,16 @@ class FieldViewerWindow(QDialog):
         return self._model_min_cache[1]
 
     def _marker_unit(self):
-        """Unit of the marker readout: K / °C / K (ΔT) for temperature, else the field's."""
+        """Unit of the marker readout: K/°C/ΔT for temperature, W/m² and K/m for
+        Elmer thermal heat flux / gradient; else the FieldEntry unit."""
         if self._is_temperature():
             return "°C" if self._temp_unit == "C" else "K"
-        entry = self._entries.get(self._current_array() or "")
+        name = self._current_array()
+        if self.source == field_io.ELMER_THERMAL:
+            unit = field_io.thermal_array_unit(name)
+            if unit:
+                return unit
+        entry = self._entries.get(name or "")
         return entry.unit if entry and entry.unit else ""
 
     def _display_value(self, value):
@@ -1316,6 +1455,7 @@ class FieldViewerWindow(QDialog):
         self._clipped_mesh_cache_key = None
         self._full_mesh_for_clip = None
         self._pending_clip_request = None
+        self._render_surface_cache = (None, None)
         previous_array = self._current_array() if (preserve_selection or keep_field) else None
         if not preserve_selection:
             self._cycle_infos = field_io.cycle_infos(self.file_path, self.source)
@@ -1326,6 +1466,7 @@ class FieldViewerWindow(QDialog):
             self._load_error = str(exc)
             self.warning_label.setText(f"Failed to load {self.file_path}: {exc}")
             self._full_mesh = None
+            self._layer_ranges = []
             return
         self.warning_label.setText("")
 
@@ -1333,6 +1474,7 @@ class FieldViewerWindow(QDialog):
             self.source = field_io.guess_source_from_names(self._full_mesh.point_data.keys())
         self._scale_um = field_io.scale_to_um(self.source, self._full_mesh.bounds)
         field_io.attach_derived(self._full_mesh, self.source)
+        self._refresh_layers()
 
         available = field_io.visible_point_arrays(self._full_mesh)
         if not available and self._cycle_index < len(self._cycle_infos):
@@ -1392,6 +1534,72 @@ class FieldViewerWindow(QDialog):
         self.clip_slider.blockSignals(True)
         self.clip_slider.setValue(_SLIDER_STEPS // 2)
         self.clip_slider.blockSignals(False)
+        self._update_layer_hint()
+        self._schedule_redraw()
+
+    def _update_layer_hint(self):
+        has_menu = bool(self._layer_ranges) and self._current_axis == "Z"
+        self.clip_slider.setToolTip("Right-click: clip at a layer" if has_menu else "")
+
+    def _refresh_layers(self):
+        """Named Elmer thermal bodies for the Z clip layer menu (mesh.names)."""
+        ranges = []
+        if self.source == field_io.ELMER_THERMAL and self._full_mesh is not None:
+            try:
+                run_dir = os.path.dirname(os.path.abspath(self.file_path))
+                ranges = _body_z_ranges(self._full_mesh, field_io.read_body_names(run_dir))
+            except Exception:
+                ranges = []
+        self._layer_ranges = ranges
+        self._update_layer_hint()
+        self._update_clip_position_label()
+
+    def _layer_at(self, z):
+        """(index, percent from bottom) of the thinnest layer containing z, or None."""
+        inside = [(zmax - zmin, index) for index, (_name, zmin, zmax) in enumerate(self._layer_ranges)
+                  if zmin <= z <= zmax]
+        if not inside:
+            return None
+        index = min(inside)[1]
+        _name, zmin, zmax = self._layer_ranges[index]
+        return index, 100.0 * (z - zmin) / (zmax - zmin) if zmax > zmin else 0.0
+
+    def _layer_menu(self):
+        if not self._layer_ranges or self._current_axis != "Z" or self._full_mesh is None:
+            return None
+        menu = QMenu(self)
+        current = self._layer_at(self._slider_value_to_position())
+        current_index = current[0] if current is not None else None
+        if current_index is not None:
+            name = self._layer_ranges[current_index][0]
+            for where in ("top", "bottom"):
+                action = menu.addAction(f"{where.capitalize()} of {name}")
+                action.triggered.connect(
+                    lambda _checked=False, i=current_index, w=where: self._move_slider_to_layer(i, w))
+            menu.addSeparator()
+        for index, (name, zmin, zmax) in enumerate(self._layer_ranges):
+            action = menu.addAction(
+                f"{name}\t{zmin * self._scale_um:.3f} – {zmax * self._scale_um:.3f} µm")
+            action.setCheckable(True)
+            action.setChecked(index == current_index)
+            action.triggered.connect(
+                lambda _checked=False, i=index: self._move_slider_to_layer(i, "middle"))
+        return menu
+
+    def _show_layer_menu(self, pos):
+        menu = self._layer_menu()
+        if menu is not None:
+            menu.exec(self.clip_slider.mapToGlobal(pos))
+
+    def _move_slider_to_layer(self, index, where):
+        if self._full_mesh is None or not (0 <= index < len(self._layer_ranges)):
+            return
+        _name, zmin, zmax = self._layer_ranges[index]
+        inset = _LAYER_CLIP_INSET * (zmax - zmin)
+        z = {"bottom": zmin + inset, "middle": 0.5 * (zmin + zmax), "top": zmax - inset}[where]
+        self.clip_slider.setValue(self._native_to_slider_value("Z", z))
+        self._update_clip_position_label()
+        self.clip_enabled_cb.setChecked(True)
         self._schedule_redraw()
 
     def _axis_bounds(self, axis):
@@ -1518,6 +1726,18 @@ class FieldViewerWindow(QDialog):
                  "(e.g. E Re, B Re, S)")
         self.arrow_size_label.setEnabled(is_vector)
         self.arrow_size_slider.setEnabled(is_vector)
+        self._update_arrow_length_state()
+
+    def _update_arrow_length_state(self):
+        active = self.show_vectors_cb.isEnabled() and self.show_vectors_cb.isChecked()
+        self.arrow_length_combo.setEnabled(active)
+        self.arrow_length_combo.setToolTip(
+            "Arrow length. Fixed: all the same length, direction only. "
+            "Scaled: length and color follow the field value on the legend's color "
+            "scale and range; arrows below the range are hidden. "
+            "Log 2/3/4 decades: length on a log scale over that many decades below "
+            "the largest value; weaker arrows are hidden"
+            if active else "Only available while Show arrows is checked")
 
     def _reset_clim_range(self):
         """Min/Max from the full, unclipped mesh's range of the selected field."""
@@ -1578,38 +1798,62 @@ class FieldViewerWindow(QDialog):
     # ---------- Vector arrows ----------
 
     def _add_vector_glyphs(self, mesh, name):
-        """Arrows sized from log10(|v|) to a fraction of the bounding-box
-        diagonal; decimation follows the arrow size (spec 4.5)."""
-        mags = np.linalg.norm(mesh.point_data[name], axis=1)
-        top = mags.max() if mags.size else 0.0
-        if top <= 0:
-            self.warning_label.setText("Vector arrows: the field is zero everywhere shown.")
-            return None
-        fraction = (self.arrow_size_slider.value() * _ARROW_SIZE_STEP_PERCENT) / 100.0
+        """Arrows for *name*: length mode from the dropdown, size from the
+        slider (fraction of the mesh diagonal); decimation follows size."""
+        vectors = np.asarray(mesh.point_data[name])
+        magnitudes = np.linalg.norm(vectors, axis=1)
         diagonal = mesh.length or 1.0
-        keep = _decimate_indices(np.asarray(mesh.points), diagonal * fraction * _ARROW_DECIMATION_RATIO, mags)
-        mags = mags[keep]
-        log_mag = np.log10(np.clip(mags, top * 1e-6, None))
-        lo, hi = log_mag.min(), log_mag.max()
-        normalized = (log_mag - lo) / (hi - lo) if hi > lo else np.ones_like(log_mag)
-        # Glyph a separate point cloud, so no helper array ever lands on the
-        # displayed mesh (and the field list).
-        cloud = pv.PolyData(np.asarray(mesh.points)[keep])
-        cloud.point_data[name] = np.asarray(mesh.point_data[name])[keep]
-        cloud.point_data[_GLYPH_SCALE_KEY] = diagonal * fraction * (
-            _ARROW_MIN_LENGTH_RATIO + (1.0 - _ARROW_MIN_LENGTH_RATIO) * normalized)
+        fraction = (self.arrow_size_slider.value() * _ARROW_SIZE_STEP_PERCENT) / 100.0
+        mode = self.arrow_length_combo.currentData() or "fixed"
+
+        clim, use_log = None, False
+        if mode == "scaled":
+            clim = self._get_clim()
+            lo = clim[0] if clim is not None else (
+                float(magnitudes.min()) if magnitudes.size else 0.0)
+            use_log = bool(self.log_scale_cb.isChecked() and lo > 0)
+        keep, lengths = arrow_lengths(magnitudes, mode, diagonal * fraction, clim, use_log)
+        if keep is None:
+            if mode == "scaled" and magnitudes.size and magnitudes.max() > 0:
+                self.warning_label.setText("Scaled arrows: no values inside the color range")
+            elif magnitudes.size == 0 or magnitudes.max() <= 0:
+                self.warning_label.setText("Vector arrows: the field is zero everywhere shown.")
+            return None
+
+        points = np.asarray(mesh.points)[keep]
+        kept_vectors = vectors[keep]
+        kept_mags = magnitudes[keep]
+        kept_lengths = lengths
+        # Drop points that get no arrow before decimation so they do not take slots.
+        keep_idx = _decimate_indices(points, diagonal * fraction * _ARROW_DECIMATION_RATIO, kept_mags)
+        cloud = pv.PolyData(points[keep_idx])
+        cloud.point_data["vec"] = kept_vectors[keep_idx]
+        cloud.point_data[_GLYPH_SCALE_KEY] = kept_lengths[keep_idx]
+        cloud.point_data["value"] = kept_mags[keep_idx]
         try:
-            glyphs = cloud.glyph(orient=name, scale=_GLYPH_SCALE_KEY, factor=1.0, tolerance=None)
+            glyphs = cloud.glyph(orient="vec", scale=_GLYPH_SCALE_KEY, factor=1.0, tolerance=None)
         except Exception as exc:
             self.warning_label.setText(f"Vector arrows failed: {exc}")
             return None
+        if mode == "scaled":
+            lo, hi = clim if clim is not None else (
+                float(magnitudes.min()), float(magnitudes.max()))
+            cmap, clim_arg, log_arg = _colormap_for(self._current_cmap, (lo, hi), use_log)
+            return self.plotter.add_mesh(
+                glyphs, scalars="value", cmap=cmap, clim=clim_arg, log_scale=log_arg,
+                show_scalar_bar=False, reset_camera=False)
         return self.plotter.add_mesh(glyphs, color=self._arrow_color, reset_camera=False)
 
     # ---------- Redraw ----------
 
     def _update_clip_position_label(self):
-        pos_um = self._slider_value_to_position() * self._scale_um
-        self.clip_position_label.setText(f"Position: {pos_um:.4g} um ({self._current_axis})")
+        position = self._slider_value_to_position()
+        pos_um = position * self._scale_um
+        text = f"Position: {pos_um:.4g} um ({self._current_axis})"
+        layer = self._layer_at(position) if self._current_axis == "Z" and self._layer_ranges else None
+        if layer is not None:
+            text += f" · in {self._layer_ranges[layer[0]][0]} ({layer[1]:.0f} %)"
+        self.clip_position_label.setText(text)
 
     def _schedule_redraw(self, *_args):
         """Coalesce all changes before the event loop turns into one redraw."""
@@ -1709,6 +1953,11 @@ class FieldViewerWindow(QDialog):
         opacity = self.opacity_slider.value() / 100.0
         show_edges = self.show_edges_cb.isChecked()
 
+        # Drawn: visible surface only; legend range and arrows still use display_mesh.
+        if self._render_surface_cache[0] is not display_mesh:
+            self._render_surface_cache = (display_mesh, _visible_surface(display_mesh))
+        render_mesh = self._render_surface_cache[1]
+
         if name and name in display_mesh.point_data and display_mesh.n_points > 0:
             mags = field_io.array_magnitudes(display_mesh[name])
             clim = self._get_clim()
@@ -1720,7 +1969,7 @@ class FieldViewerWindow(QDialog):
                 (float(mags.min()), float(mags.max())) if mags.size else (0.0, 1.0))
             cmap, clim, use_log = _colormap_for(self._current_cmap, rng, use_log)
             self._mesh_actor = self.plotter.add_mesh(
-                display_mesh, scalars=name, cmap=cmap,
+                render_mesh, scalars=name, cmap=cmap,
                 show_edges=show_edges, edge_color=self._edge_color,
                 log_scale=use_log, clim=clim, opacity=opacity,
                 show_scalar_bar=self.show_legend_cb.isChecked(),
@@ -1729,7 +1978,7 @@ class FieldViewerWindow(QDialog):
                 reset_camera=False)
         elif display_mesh.n_points > 0:
             self._mesh_actor = self.plotter.add_mesh(
-                display_mesh, color="lightgrey", opacity=opacity, show_edges=show_edges,
+                render_mesh, color="lightgrey", opacity=opacity, show_edges=show_edges,
                 edge_color=self._edge_color, reset_camera=False)
 
         if self._vector_actor is not None:
@@ -1808,6 +2057,13 @@ def _apply_cli_options(window, args, die):
         if not window.show_vectors_cb.isEnabled():
             print("Warning: --arrows requested but the selected array is not a vector "
                   "field; no arrows will be drawn.", file=sys.stderr)
+    arrow_length = args.arrow_length or ("scaled" if args.arrows_scaled else None)
+    if arrow_length:
+        window.arrow_length_combo.setCurrentIndex(
+            window.arrow_length_combo.findData(arrow_length))
+        if not window.arrow_length_combo.isEnabled():
+            print("Warning: --arrow-length/--arrows-scaled requires --arrows on a "
+                  "vector field; it has no effect.", file=sys.stderr)
     if args.arrow_size is not None:
         window.arrow_size_slider.setValue(round(args.arrow_size / _ARROW_SIZE_STEP_PERCENT))
 
@@ -1832,14 +2088,7 @@ def _apply_cli_options(window, args, die):
 
 
 def main(argv=None):
-    app = QApplication.instance() or QApplication(sys.argv[:1])
-    try:
-        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    except AttributeError:
-        pass
-    if sys.platform.startswith("win"):
-        app.setStyle(QStyleFactory.create("Windows"))
-
+    # Parse before QApplication so bad flags exit without starting Qt.
     sources = sorted(field_io.SOURCES)
     parser = argparse.ArgumentParser(description="EMStudio 3D field result viewer")
     parser.add_argument("file_path", nargs="?",
@@ -1863,8 +2112,13 @@ def main(argv=None):
     parser.add_argument("--clip-position", type=float, help="plane position in um")
     parser.add_argument("--clip-max", action="store_true", help="plane at the field maximum")
     parser.add_argument("--arrows", action="store_true", help="vector arrows")
+    parser.add_argument("--arrow-length", choices=[key for key, _ in ARROW_LENGTH_MODES],
+                        help="with --arrows: fixed (default), scaled, or log2/log3/log4")
+    parser.add_argument("--arrows-scaled", action="store_true",
+                        help="same as --arrow-length scaled (kept for older scripts)")
     parser.add_argument("--arrow-size", type=float,
-                        help=f"arrow size in percent ({_ARROW_SIZE_MIN_PERCENT}-{_ARROW_SIZE_MAX_PERCENT})")
+                        help=f"arrow size in percent ({_ARROW_SIZE_MIN_PERCENT}-{_ARROW_SIZE_MAX_PERCENT}, "
+                             f"default {_ARROW_SIZE_DEFAULT_PERCENT})")
     parser.add_argument("--opacity", type=float, help="opacity percent 0-100")
     parser.add_argument("--overlay-mesh", action="store_true", help="draw cell edges")
     parser.add_argument("--view-axis", choices=["X+", "X-", "Y+", "Y-", "Z+", "Z-", "ISO"])
@@ -1882,6 +2136,9 @@ def main(argv=None):
         parser.error("--clip-position and --clip-max are mutually exclusive")
     if args.opacity is not None and not 0 <= args.opacity <= 100:
         parser.error("--opacity must be between 0 and 100")
+    if args.arrow_length and args.arrows_scaled and args.arrow_length != "scaled":
+        parser.error("--arrows-scaled is --arrow-length scaled; it can't be combined with "
+                     f"--arrow-length {args.arrow_length}")
     if args.arrow_size is not None and not (
             _ARROW_SIZE_MIN_PERCENT <= args.arrow_size <= _ARROW_SIZE_MAX_PERCENT):
         parser.error(f"--arrow-size must be between {_ARROW_SIZE_MIN_PERCENT} "
@@ -1900,6 +2157,17 @@ def main(argv=None):
     if not files:
         hint = field_io.SOURCES[source].no_files_hint if source in field_io.SOURCES else ""
         parser.error("no file_path given, and none could be resolved from --run-path. " + hint)
+
+    if args.screenshot:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    except AttributeError:
+        pass
+    if sys.platform.startswith("win"):
+        app.setStyle(QStyleFactory.create("Windows"))
 
     def die(message):
         print(f"Error: {message}", file=sys.stderr, flush=True)

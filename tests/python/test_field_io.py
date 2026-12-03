@@ -200,6 +200,24 @@ def test_elmer_thermal_newest_and_scale(tmp_path):
     assert field_io.pick_default(mesh, field_io.ELMER_THERMAL) == ("temperature", field_io.EMSTUDIO_CMAP, False)
 
 
+def test_elmer_thermal_heat_flux_arrays_not_temperature():
+    g = _grid(scale=1e-6)
+    n = g.n_points
+    g.point_data["temperature"] = np.linspace(300, 350, n)
+    g.point_data["temperature flux"] = np.column_stack([np.ones(n), np.zeros(n), np.zeros(n)])
+    g.point_data["temperature grad"] = np.column_stack([np.zeros(n), np.ones(n), np.zeros(n)])
+    assert field_io.temperature_key(g.point_data.keys()) == "temperature"
+    assert field_io.is_temperature_array("temperature")
+    assert not field_io.is_temperature_array("temperature flux")
+    assert field_io.thermal_array_unit("temperature flux") == "W/m²"
+    assert field_io.thermal_array_unit("temperature grad") == "K/m"
+    assert field_io.pick_default(g, field_io.ELMER_THERMAL)[0] == "temperature"
+    entries = {e.name: e for e in field_io.field_entries(g)}
+    assert entries["temperature flux"].unit == "W/m²"
+    assert entries["temperature"].symbol == "temperature"
+    assert entries["temperature flux"].symbol is None
+
+
 def test_amplitude_convention():
     assert field_io.is_amplitude_array("|E|")
     assert field_io.is_amplitude_array("E_real")

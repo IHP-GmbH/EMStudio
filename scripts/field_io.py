@@ -585,6 +585,62 @@ _QUANTITY_ALIASES = {
     "e-field": "E", "h-field": "H", "d-field": "D", "b-field": "B", "j-field": "J",
 }
 
+# Elmer thermal extras from gds2palace heat_flux_output (not the temperature array).
+_NOT_TEMPERATURE_WORDS = ("flux", "grad", "load")
+THERMAL_ARRAY_UNITS = {
+    "temperature flux": "W/m²",
+    "temperature grad": "K/m",
+    "temperature loads": "W",
+}
+
+
+def temperature_key(keys):
+    """Name of Elmer thermal's temperature array among *keys*, or None.
+
+    Exact ``temperature`` wins; a name containing ``temp`` is accepted only when
+    it is not a flux / gradient / loads array (gds2palace heat_flux_output).
+    """
+    keys = list(keys)
+    exact = next((key for key in keys if key.strip().lower() == "temperature"), None)
+    if exact is not None:
+        return exact
+    return next(
+        (key for key in keys
+         if "temp" in key.lower()
+         and not any(word in key.lower() for word in _NOT_TEMPERATURE_WORDS)),
+        None)
+
+
+def is_temperature_array(name: Optional[str]) -> bool:
+    """True for Elmer thermal's temperature array name (see temperature_key)."""
+    return bool(name) and temperature_key([name]) is not None
+
+
+def thermal_array_unit(name: Optional[str]) -> str:
+    """SI unit for an Elmer thermal array, or \"\" when unknown."""
+    if not name:
+        return ""
+    if is_temperature_array(name):
+        return "K"
+    return THERMAL_ARRAY_UNITS.get(name.strip().lower(), "")
+
+
+def read_body_names(run_path: str) -> dict:
+    """``{body id: name}`` from Elmer ``mesh/mesh.names`` bodies, or {}."""
+    path = os.path.join(run_path, "mesh", "mesh.names")
+    names, in_bodies = {}, False
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("!"):
+                    in_bodies = "bodies" in line
+                elif in_bodies and line.startswith("$") and "=" in line:
+                    name, value = line[1:].split("=")
+                    names[int(value)] = name.strip()
+    except (OSError, ValueError):
+        return {}
+    return names
+
 _COMPLEX_SUFFIXES = (("_real", "_imag"), (" re", " im"), ("_re", "_im"))
 
 GROUP_MAGNITUDE, GROUP_COMPLEX, GROUP_VECTOR, GROUP_SCALAR, GROUP_OTHER = range(5)
@@ -713,14 +769,19 @@ def field_entries(mesh) -> list:
                                       q[1] if q else ""))
             continue
         sym = canonical_symbol(n)
-        if sym is None and "temp" in n.lower():
+        if sym is None and is_temperature_array(n):
             sym = "temperature"
+        thermal_unit = THERMAL_ARRAY_UNITS.get(n.strip().lower(), "")
         q = _QUANTITIES.get(sym or "")
         if q:
             disp = n if n.lower() == q[0] else f"{n} – {q[0]}"
             entries.append(FieldEntry(
                 n, disp + _unit_suffix(q[1]), tip,
                 GROUP_VECTOR if is_vec else GROUP_SCALAR, is_vec, sym, q[3], q[1]))
+        elif thermal_unit:
+            entries.append(FieldEntry(
+                n, n + _unit_suffix(thermal_unit), tip,
+                GROUP_VECTOR if is_vec else GROUP_SCALAR, is_vec, None, 8, thermal_unit))
         else:
             entries.append(FieldEntry(n, n, tip, GROUP_OTHER, is_vec, None, 99))
 
@@ -767,7 +828,7 @@ def pick_default(mesh, source: Optional[str]):
         p = SOURCES[source]
         return "|E|", p.colormap, p.log_scale
     if source == ELMER_THERMAL:
-        key = next((k for k in available if "temp" in k.lower()), None)
+        key = temperature_key(available)
         if key is not None:
             return key, SOURCES[ELMER_THERMAL].colormap, False
     if not available:
@@ -789,7 +850,7 @@ def resolve_field_shorthand(shorthand: str, mesh) -> Optional[str]:
     """CLI --field e|b|s|temp -> array name present in mesh, or None."""
     names = visible_point_arrays(mesh)
     if shorthand == "temp":
-        return next((k for k in names if "temp" in k.lower()), None)
+        return temperature_key(names)
     want = {"e": "E", "b": "B", "s": "S"}.get(shorthand)
     if want is None:
         return None

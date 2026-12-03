@@ -408,7 +408,7 @@ void SubstrateTest::schema32_priorityDirectionalAndAllowedValues()
     QCOMPARE(sub.layers().at(0).priorityRaw(), QStringLiteral("1"));
     QCOMPARE(sub.derivedLayers().at(0).operands.size(), 2);
     QCOMPARE(sub.derivedLayers().at(0).operands.at(0).datatype, QStringLiteral("20"));
-    QCOMPARE(sub.variables().at(0).minRaw(), QStringLiteral("0"));
+    QCOMPARE(sub.variables().at(0).minRaw, QStringLiteral("0"));
     QCOMPARE(sub.variables().at(0).description, QStringLiteral("die um"));
 
     QString err;

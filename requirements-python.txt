@@ -5,15 +5,15 @@
 # Install (host or WSL venv used by Preferences → OPENEMS_PYTHON / PALACE_PYTHON):
 #   python -m pip install -U -r requirements-python.txt
 #
-# Latest checked on PyPI:
-#   gds2palace 0.5.2  |  setupEM 0.5.1  |  gdspy 1.6.13  |  gmsh 4.15.x
+# Latest checked on PyPI (Dec 2026):
+#   gds2palace 0.13.1  |  snp2le 0.2.2  |  gmsh 4.15.x
 #   scikit-rf 2.1.0   |  numpy 2.x
 # Note: gds2palace 0.4.1+ needs Python >= 3.12 (f-string quote nesting).
+# gds2palace 0.13 pairs with Palace 0.20 (schema 6); older 0.5.x targeted 0.18.
 
 # --- Palace / Elmer (gds2palace) ---------------------------------------------
-# Pulls gdspy and gmsh as dependencies; pin floor matches Volker's pyproject.
-gds2palace>=0.5.2
-gdspy>1.6.0
+# Pulls gdstk/gmsh as dependencies; pin floor matches Volker's pyproject.
+gds2palace>=0.13.1
 gmsh
 
 # --- Post-processing (scripts/combine_extend_snp.py, Touchstone) -------------
@@ -22,7 +22,7 @@ scikit-rf
 
 # --- Model Fit (Results → Model Fit… → snp2le GUI) --------------------------
 # External tool: https://github.com/iic-jku/snp2le  (Python ≥ 3.10, PySide6)
-snp2le>=0.1.9
+snp2le>=0.2.2
 
 # --- Layout Field 2D + Field 3D (Preferences → FIELD_VIEWER_PYTHON) -----------
 # Windows installer bundles these via scripts/stage_field_viewer_python.ps1.

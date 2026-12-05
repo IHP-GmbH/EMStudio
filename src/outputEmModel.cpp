@@ -13,8 +13,10 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "emmodelwriter.h"
+#include "gdslayout.h"
 #include "layoutfile.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -24,6 +26,9 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QSignalBlocker>
+
+#include <algorithm>
+#include <cmath>
 
 #ifdef EMSTUDIO_HAS_ROOM
 #include "room_paths.h"
@@ -309,10 +314,47 @@ void MainWindow::on_btnOutputCreate_clicked()
         cellName = m_ui->cbxTopCell ? m_ui->cbxTopCell->currentText().trimmed() : QString();
     f.cellName = cellName;
 
-    // Port XY from flattened GDS markers; outline fallback when layout.room is missing.
+    // Lookalike body + port XY need a flattened GDS (hierarchy). Preview cache may be
+    // empty if Create runs before the layout tab was shown — flatten here.
+    const QString gdsForPreview = m_ui->txtGdsFile ? m_ui->txtGdsFile->text().trimmed() : QString();
+    const QString layoutForFlat = !f.layoutPath.isEmpty() ? f.layoutPath : gdsForPreview;
+    const QString topForFlat =
+        m_ui->cbxTopCell ? m_ui->cbxTopCell->currentText().trimmed() : QString();
+    QVector<GdsFlatPolygon> flatPolys = m_flatPolys;
+    if (!layoutForFlat.isEmpty() && !topForFlat.isEmpty()) {
+        QString flattenErr;
+        const QString gdsPath = resolveLayoutGdsPath(layoutForFlat, &flattenErr);
+        const QString flatKey = gdsPath.isEmpty()
+                                    ? QString()
+                                    : (gdsFileKey(layoutForFlat) + QLatin1Char('\n') + topForFlat);
+        if (!gdsPath.isEmpty() && (flatPolys.isEmpty() || flatKey != m_flatPolysKey)) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            QString err;
+            if (GdsLayout::flattenTopCell(gdsPath, topForFlat, &flatPolys, &err)) {
+                m_flatPolys = flatPolys;
+                m_flatPolysKey = flatKey;
+            } else {
+                flatPolys = m_flatPolys; // keep whatever we had
+                if (!err.isEmpty())
+                    info(tr("Lookalike: GDS flatten failed (%1); trying layout.room outline.")
+                             .arg(err),
+                         false);
+            }
+            QApplication::restoreOverrideCursor();
+        }
+    }
+
+    // Port XY from port-marker layers; body = largest non-port polys (metal silhouette).
+    // First-N in GDS order often picks vias and can leave a bbox-only symbol.
     QHash<int, QRectF> portBoundsByGds;
-    constexpr int kMaxOutlinePolys = 200;
-    for (const GdsFlatPolygon &poly : qAsConst(m_flatPolys)) {
+    constexpr int kMaxOutlinePolys = 400;
+    struct OutlineCand {
+        QPolygonF poly;
+        qreal area = 0.0;
+    };
+    QVector<OutlineCand> outlineCands;
+    outlineCands.reserve(qMin(flatPolys.size(), 4096));
+    for (const GdsFlatPolygon &poly : qAsConst(flatPolys)) {
         if (poly.pointsUm.size() < 2)
             continue;
         const bool portLayer = m_ui->layoutView && m_ui->layoutView->isPortLayerNumber(poly.layer);
@@ -320,9 +362,18 @@ void MainWindow::on_btnOutputCreate_clicked()
             portBoundsByGds[poly.layer] |= poly.pointsUm.boundingRect();
             continue;
         }
-        if (f.outlinePolysUm.size() < kMaxOutlinePolys)
-            f.outlinePolysUm.append(poly.pointsUm);
+        const QRectF bb = poly.pointsUm.boundingRect();
+        const qreal area = std::abs(bb.width() * bb.height());
+        if (area < 1e-6) // skip degenerate crumbs
+            continue;
+        outlineCands.push_back({poly.pointsUm, area});
     }
+    std::sort(outlineCands.begin(), outlineCands.end(),
+              [](const OutlineCand &a, const OutlineCand &b) { return a.area > b.area; });
+    const int nKeep = qMin(kMaxOutlinePolys, outlineCands.size());
+    f.outlinePolysUm.reserve(nKeep);
+    for (int i = 0; i < nKeep; ++i)
+        f.outlinePolysUm.append(outlineCands.at(i).poly);
 
     if (m_ui->tblPorts) {
         for (int r = 0; r < m_ui->tblPorts->rowCount(); ++r) {

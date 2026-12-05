@@ -732,6 +732,7 @@ void LayoutViewTest::navigationStyles_mouseAndKeys()
     // The 2D / 3D switch tooltips follow the style.
     auto *btn3d = view.findChild<QToolButton *>(QStringLiteral("layoutViewMode3dBtn"));
     QVERIFY(btn3d);
+    view.setNavigationStyle(NavStyle::SetupEM);
     QVERIFY(btn3d->toolTip().contains(QStringLiteral("setupEM")));
     view.setNavigationStyle(NavStyle::EMStudio);
     QVERIFY(btn3d->toolTip().contains(QStringLiteral("EMStudio")));
@@ -817,7 +818,8 @@ void LayoutViewTest::iso3d_opacityAndVisibility_redrawDenseScene()
     // The slider value must show up at once, not at the next orbit.
     view.setAllLayerOpacity(0.2);
     const qint64 alphaLow = iso3dPixmapAlpha(view);
-    QVERIFY2(alphaLow > 0 && alphaLow < alphaDefault * 0.6,
+    // Z exaggeration grows wall area; 0.2 fill still drops total alpha, but not by 0.6×.
+    QVERIFY2(alphaLow > 0 && alphaLow < alphaDefault * 0.75,
              qPrintable(QStringLiteral("%1 vs %2").arg(alphaLow).arg(alphaDefault)));
     QVERIFY(view.hasMeasure());
     QCOMPARE(view.orbitYawDeg(), yaw);

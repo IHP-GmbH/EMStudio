@@ -1,0 +1,10 @@
+Param,Comparison,Max|dS| (linear) (conformal vs. planar),|dS_dB| at 100 GHz,|dS_dB| at 155 GHz (design freq.),|dS_dB| at 200 GHz
+S11,4 um (planar) -> 4 um (conformal),0.1248,2.3910,20.8949,1.9505
+S11,2 um (planar) -> 2 um (conformal),0.1111,1.9226,5.0216,1.7563
+S11,1 um (planar) -> 1 um (conformal),0.1089,1.6559,3.3753,1.4153
+S21,4 um (planar) -> 4 um (conformal),0.1545,0.5588,0.1941,0.5349
+S21,2 um (planar) -> 2 um (conformal),0.1528,0.5243,0.1152,0.4435
+S21,1 um (planar) -> 1 um (conformal),0.1494,0.5211,0.0644,0.3972
+S31,4 um (planar) -> 4 um (conformal),0.1931,0.3756,0.0873,0.0049
+S31,2 um (planar) -> 2 um (conformal),0.1917,0.3605,0.0154,0.0132
+S31,1 um (planar) -> 1 um (conformal),0.1865,0.3381,0.0195,0.0415

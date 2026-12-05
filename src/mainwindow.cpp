@@ -3544,6 +3544,8 @@ void MainWindow::loadSettings()
                 QStringLiteral("ELMER_PYTHON"),
                 QStringLiteral("FIELD_VIEWER_PYTHON"),
                 QStringLiteral("KLAYOUT_EXE"),
+                QStringLiteral("ROOM_PATH"),
+                QStringLiteral("ROOM_TO_GDS"),
                 QStringLiteral("ELMER_SOLVER_PATH"),
                 QStringLiteral("PALACE_INSTALL_PATH"),
                 QStringLiteral("OPENEMS_INSTALL_PATH"),
@@ -4071,6 +4073,11 @@ QString MainWindow::resolveLayoutGdsPath(const QString &layoutPath, QString *err
 
 QString MainWindow::resolvedRoomToGdsExe() const
 {
+    // Door launches EMStudio with ROOM_TO_GDS pointing at the bundled ROOMZ-aware converter.
+    const QString fromEnv = qEnvironmentVariable("ROOM_TO_GDS").trimmed();
+    if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv))
+        return QDir::fromNativeSeparators(fromEnv);
+
     const QString configured = m_preferences.value(QStringLiteral("ROOM_TO_GDS")).toString().trimmed();
     if (!configured.isEmpty() && QFileInfo::exists(configured))
         return QDir::fromNativeSeparators(configured);

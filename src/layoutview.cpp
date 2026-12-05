@@ -68,6 +68,7 @@
 #include <QPainterPath>
 #include <QRegion>
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QImage>
 #include <QElapsedTimer>
@@ -946,10 +947,36 @@ void LayoutView::rebuildScene(bool refit)
     m_cursorValid = false;
     clearMeasure();
     m_markupGroup = nullptr;
+
+    // Dense check uses m_polys (not the scene) — decide before clearing so we can keep a status label.
+    const QStringList dense = !isFieldVolume() ? denseViaLayers() : QStringList();
+    // Only on a full refit (2D→3D / reload). Orbit/opacity use refit=false — no banner, no processEvents.
+    const bool building3d = refit && m_viewMode == ViewMode::Iso3D && !isFieldVolume()
+            && dense.isEmpty() && !m_polys.isEmpty();
+    if (building3d) {
+        if (!m_denseViaLabel) {
+            m_denseViaLabel = new QLabel(this);
+            m_denseViaLabel->setObjectName(QStringLiteral("layoutViewDenseViaLabel"));
+            m_denseViaLabel->setWordWrap(true);
+            m_denseViaLabel->setAlignment(Qt::AlignCenter);
+            m_denseViaLabel->setStyleSheet(QStringLiteral(
+                "QLabel { background: rgba(255,255,255,230); color: #202020; border: 1px solid #b0b0b0;"
+                " border-radius: 4px; padding: 10px; }"));
+        }
+        // Scene is cleared next — without this the Layout pane stays blank while Iso3D builds.
+        m_denseViaLabel->setText(tr("Building 3D preview…"));
+        m_denseViaLabel->show();
+        m_denseViaLabel->raise();
+        repositionFloatingControls();
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    }
+
     m_scene->clear();
     m_scene->setSceneRect(QRectF());
 
     if (isFieldVolume()) {
+        if (m_denseViaLabel)
+            m_denseViaLabel->hide();
         m_scene->setItemIndexMethod(QGraphicsScene::BspTreeIndex);
         addFieldVolumeItems();
         m_highlightedName = keepHighlight;
@@ -960,7 +987,6 @@ void LayoutView::rebuildScene(bool refit)
     }
 
     // Too many via polygons: a message instead of the layout (2D and 3D); a Field heatmap stays.
-    const QStringList dense = denseViaLayers();
     if (!dense.isEmpty()) {
         if (!m_denseViaLabel) {
             m_denseViaLabel = new QLabel(this);
@@ -987,8 +1013,6 @@ void LayoutView::rebuildScene(bool refit)
         repositionFloatingControls();
         return;
     }
-    if (m_denseViaLabel)
-        m_denseViaLabel->hide();
 
     if (m_viewMode == ViewMode::Iso3D) {
         // Dense Iso3D (thousands of vias) — BSP build dominates load/orbit time.
@@ -998,7 +1022,27 @@ void LayoutView::rebuildScene(bool refit)
             horizontalScrollBar()->setValue(hScroll);
             verticalScrollBar()->setValue(vScroll);
         }
+        // Permanent blank: Iso3D produced no drawable items (e.g. failed pixmap).
+        if (m_scene->items().isEmpty() && !m_polys.isEmpty()) {
+            if (!m_denseViaLabel) {
+                m_denseViaLabel = new QLabel(this);
+                m_denseViaLabel->setObjectName(QStringLiteral("layoutViewDenseViaLabel"));
+                m_denseViaLabel->setWordWrap(true);
+                m_denseViaLabel->setAlignment(Qt::AlignCenter);
+                m_denseViaLabel->setStyleSheet(QStringLiteral(
+                    "QLabel { background: rgba(255,255,255,230); color: #202020; border: 1px solid #b0b0b0;"
+                    " border-radius: 4px; padding: 10px; }"));
+            }
+            m_denseViaLabel->setText(
+                tr("3D preview failed to draw.\n"
+                   "Try 2D, raise Layout Preview via limit, or set merge_polygon_size in the model."));
+            m_denseViaLabel->show();
+        } else if (m_denseViaLabel) {
+            m_denseViaLabel->hide();
+        }
     } else {
+        if (m_denseViaLabel)
+            m_denseViaLabel->hide();
         m_scene->setItemIndexMethod(QGraphicsScene::BspTreeIndex);
         rebuildScene2D(refit);
     }
@@ -1430,9 +1474,18 @@ void LayoutView::updateOrbitCenter()
     m_orbitCx = anyXy ? 0.5 * (xLo + xHi) : 0.0;
     m_orbitCy = anyXy ? 0.5 * (yLo + yHi) : 0.0;
     m_orbitCz = 0.5 * (zLo + zHi);
+
+    // Metals are ~0.5 µm thick on a ~100–300 µm footprint — true scale looks flat (walls < 1 px).
+    // Exaggerate Z for Iso3D only so the stack reads as ~30 % of the wider XY side.
+    const qreal xySpan = anyXy ? qMax(xHi - xLo, yHi - yLo) : 1.0;
+    const qreal zSpan = qMax<qreal>(zHi - zLo, 1e-6);
+    constexpr qreal kTargetStackFraction = 0.30;
+    m_iso3dZExaggeration = qBound(1.0, kTargetStackFraction * xySpan / zSpan, 80.0);
+    const qreal zDisp = zSpan * m_iso3dZExaggeration;
+
     // Every orbit projects the layout box inside this radius around the orbit center.
     m_orbitRadius = 0.5 * std::sqrt((xHi - xLo) * (xHi - xLo) + (yHi - yLo) * (yHi - yLo)
-                                    + (zHi - zLo) * (zHi - zLo));
+                                    + zDisp * zDisp);
 }
 
 bool LayoutView::layerMidZ(const QString &nameOrGds, qreal *zMid) const
@@ -1548,9 +1601,10 @@ void LayoutView::rebuildScene3D(bool refit)
     int viaEnvelopeCount = 0;
     for (auto it = viasByLayer.cbegin(); it != viasByLayer.cend(); ++it) {
         const LayerStyle st = viaStyleByLayer.value(it.key());
-        // Own display-only estimate only when the model gives no merge distance (m_viaMergeUm < 0);
-        // with one, m_polys already holds the merged vias (applyViaMerge).
-        const bool mergeLayer = m_viaMergeUm < 0.0 && it.value().size() >= kViaMergePerLayer;
+        // Display-only envelope for dense via layers. Model merge_polygon_size (applyViaMerge)
+        // may still leave hundreds of separate vias (weak spacing / raised LAYOUT_MAX_VIA_POLYGONS);
+        // Iso3D must collapse those or the 3D preview freezes / looks empty. 2D keeps m_polys.
+        const bool mergeLayer = it.value().size() >= kViaMergePerLayer;
         if (mergeLayer) {
             const qreal grow = estimateViaGrowUm(it.value());
             const QVector<QPolygonF> envelopes = growEnvelopeMerge(it.value(), grow);
@@ -1963,52 +2017,10 @@ void LayoutView::rebuildScene3D(bool refit)
     cuts.push_back(faces.size());
     const int segments = cuts.size() - 1;
 
-    if (usePixmap && !geomBounds.isNull() && geomBounds.width() > 1e-9 && geomBounds.height() > 1e-9) {
-        // Keep the total pixel count of several pixmaps near that of one.
-        const int maxPx = segments > 4 ? int(2048.0 * std::sqrt(4.0 / segments)) : 2048;
-        const qreal scale = qBound(2.0,
-                                   qreal(maxPx) / qMax(geomBounds.width(), geomBounds.height()),
-                                   64.0);
-        for (int seg = 0; seg < segments; ++seg) {
-            QRectF segBounds;
-            for (int i = cuts.at(seg); i < cuts.at(seg + 1); ++i)
-                segBounds |= faces.at(i).poly.boundingRect();
-            if (segBounds.isNull())
-                continue;
-            const int pw = qMax(1, int(std::ceil(segBounds.width() * scale)));
-            const int ph = qMax(1, int(std::ceil(segBounds.height() * scale)));
-            QImage img(pw, ph, QImage::Format_ARGB32_Premultiplied);
-            img.fill(Qt::transparent);
-            QPainter painter(&img);
-            painter.setRenderHint(QPainter::Antialiasing, true);
-            painter.translate(-segBounds.left() * scale, -segBounds.top() * scale);
-            painter.scale(scale, scale);
-            painter.setPen(QPen(QColor(40, 40, 40, 160), 0));
-            for (int i = cuts.at(seg); i < cuts.at(seg + 1); ++i) {
-                painter.setBrush(faces.at(i).fill);
-                painter.drawPolygon(faces.at(i).poly);
-            }
-            painter.end();
-
-            auto *pix = m_scene->addPixmap(QPixmap::fromImage(img));
-            pix->setPos(segBounds.topLeft());
-            pix->setScale(1.0 / scale);
-            pix->setZValue(double(cuts.at(seg)));
-            pix->setAcceptedMouseButtons(Qt::NoButton);
-            pix->setData(kRoleFade, true);
-            pix->setOpacity(layoutFade());
-        }
-    } else {
+    auto addFacePolygons = [&](int i0, int i1, QGraphicsItem *group) {
         const QPen facePen(QColor(30, 30, 30), 0);
-        QGraphicsItem *group = nullptr;
-        int seg = 0;
-        for (int i = 0; i < faces.size(); ++i) {
+        for (int i = i0; i < i1; ++i) {
             const Face &f = faces.at(i);
-            if (!group || i >= cuts.at(seg + 1)) {
-                while (i >= cuts.at(seg + 1))
-                    ++seg;
-                group = addFadeGroup(double(cuts.at(seg)));
-            }
             auto *item = new QGraphicsPolygonItem(f.poly, group);
             item->setPen(facePen);
             item->setBrush(QBrush(f.fill));
@@ -2022,6 +2034,69 @@ void LayoutView::rebuildScene3D(bool refit)
                 item->setData(kRoleBrush, f.fill);
             item->setVisible(true);
             item->setZValue(double(i));
+        }
+    };
+
+    if (usePixmap && !geomBounds.isNull() && geomBounds.width() > 1e-9 && geomBounds.height() > 1e-9) {
+        // Keep the total pixel count of several pixmaps near that of one.
+        // Min scale must be < 1: a floor of 2.0 made large layouts allocate enormous QImages
+        // (failed → empty pixmap → blank Iso3D with scrollbars).
+        const int maxPx = segments > 4 ? int(2048.0 * std::sqrt(4.0 / segments)) : 2048;
+        constexpr int kMaxPixmapSide = 8192;
+        qreal scale = qBound(0.05,
+                             qreal(maxPx) / qMax(geomBounds.width(), geomBounds.height()),
+                             64.0);
+        for (int seg = 0; seg < segments; ++seg) {
+            QRectF segBounds;
+            for (int i = cuts.at(seg); i < cuts.at(seg + 1); ++i)
+                segBounds |= faces.at(i).poly.boundingRect();
+            if (segBounds.isNull() || segBounds.width() <= 1e-12 || segBounds.height() <= 1e-12)
+                continue;
+            qreal segScale = scale;
+            int pw = qMax(1, int(std::ceil(segBounds.width() * segScale)));
+            int ph = qMax(1, int(std::ceil(segBounds.height() * segScale)));
+            if (pw > kMaxPixmapSide || ph > kMaxPixmapSide) {
+                segScale = qMin(qreal(kMaxPixmapSide) / segBounds.width(),
+                                qreal(kMaxPixmapSide) / segBounds.height());
+                pw = qMax(1, int(std::ceil(segBounds.width() * segScale)));
+                ph = qMax(1, int(std::ceil(segBounds.height() * segScale)));
+            }
+            QImage img(pw, ph, QImage::Format_ARGB32);
+            if (img.isNull()) {
+                // Allocation failed — fall back to vector faces for this segment.
+                addFacePolygons(cuts.at(seg), cuts.at(seg + 1), addFadeGroup(double(cuts.at(seg))));
+                continue;
+            }
+            img.fill(Qt::transparent);
+            QPainter painter(&img);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.translate(-segBounds.left() * segScale, -segBounds.top() * segScale);
+            painter.scale(segScale, segScale);
+            painter.setPen(QPen(QColor(40, 40, 40, 160), 0));
+            for (int i = cuts.at(seg); i < cuts.at(seg + 1); ++i) {
+                painter.setBrush(faces.at(i).fill);
+                painter.drawPolygon(faces.at(i).poly);
+            }
+            painter.end();
+
+            auto *pix = m_scene->addPixmap(QPixmap::fromImage(img));
+            pix->setPos(segBounds.topLeft());
+            pix->setScale(1.0 / segScale);
+            pix->setZValue(double(cuts.at(seg)));
+            pix->setAcceptedMouseButtons(Qt::NoButton);
+            pix->setData(kRoleFade, true);
+            pix->setOpacity(layoutFade());
+        }
+    } else {
+        QGraphicsItem *group = nullptr;
+        int seg = 0;
+        for (int i = 0; i < faces.size(); ++i) {
+            if (!group || i >= cuts.at(seg + 1)) {
+                while (i >= cuts.at(seg + 1))
+                    ++seg;
+                group = addFadeGroup(double(cuts.at(seg)));
+            }
+            addFacePolygons(i, i + 1, group);
         }
     }
 
@@ -2054,7 +2129,8 @@ QPointF LayoutView::project3D(qreal xUm, qreal yUm, qreal zUm) const
     const qreal pitch = qDegreesToRadians(m_pitchDeg);
     const qreal px = xUm - m_orbitCx;
     const qreal py = yUm - m_orbitCy;
-    const qreal pz = zUm - m_orbitCz;
+    // Display-only Z exaggeration (see updateOrbitCenter); stackup µm stay unchanged for sim.
+    const qreal pz = (zUm - m_orbitCz) * m_iso3dZExaggeration;
 
     const qreal cy = std::cos(yaw);
     const qreal sy = std::sin(yaw);
@@ -2075,7 +2151,7 @@ qreal LayoutView::depth3D(qreal xUm, qreal yUm, qreal zUm) const
     const qreal pitch = qDegreesToRadians(m_pitchDeg);
     const qreal px = xUm - m_orbitCx;
     const qreal py = yUm - m_orbitCy;
-    const qreal pz = zUm - m_orbitCz;
+    const qreal pz = (zUm - m_orbitCz) * m_iso3dZExaggeration;
 
     const qreal sy = std::sin(yaw);
     const qreal cy = std::cos(yaw);
@@ -2084,14 +2160,14 @@ qreal LayoutView::depth3D(qreal xUm, qreal yUm, qreal zUm) const
 
     const qreal cp = std::cos(pitch);
     const qreal sp = std::sin(pitch);
-    
+
     return y1 * cp - z1 * sp;
 }
 
 void LayoutView::resetOrbitAngles()
 {
     m_yawDeg = 45.0;
-    m_pitchDeg = 30.0;
+    m_pitchDeg = 40.0;
     m_volumeCamZoom = 1.0;
 }
 
@@ -2119,8 +2195,15 @@ void LayoutView::setViewMode(ViewMode mode)
         resetOrbitAngles();
     saveViewModeToSettings();
     syncFloatingControls();
-    if (!m_polys.isEmpty() || m_field.valid() || !m_field.status.isEmpty() || m_fieldOn)
+    if (!m_polys.isEmpty() || m_field.valid() || !m_field.status.isEmpty() || m_fieldOn) {
+        // Via-dense Iso3D can take a moment; show busy cursor so the switch does not look dead.
+        const bool busy = (mode == ViewMode::Iso3D);
+        if (busy)
+            QGuiApplication::setOverrideCursor(Qt::WaitCursor);
         rebuildScene(true);
+        if (busy)
+            QGuiApplication::restoreOverrideCursor();
+    }
 }
 
 /*!*******************************************************************************************************************
@@ -3246,6 +3329,17 @@ bool LayoutView::handleViewKey(QKeyEvent *event)
             return false;
         m_zoomLocked = false;
         resetTransform();
+        // Iso3D: same as 2D Fit All — frame the projected layout (not the huge scene square).
+        if (iso && !m_fieldOn) {
+            if (!m_iso3dContentRect.isValid() && !m_polys.isEmpty()) {
+                rebuildScene(true);
+            } else {
+                fitFullContent();
+                if (m_iso3dContentRect.isValid())
+                    centerOn(m_iso3dContentRect.center());
+            }
+            return true;
+        }
         fitPreferredContent();
         return true;
     case Qt::Key_Home:

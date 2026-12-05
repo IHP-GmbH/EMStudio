@@ -415,7 +415,8 @@ void Preferences::setupPreferencesPanel()
         "Room room_to_gds converter (ROOM layout → GDS for preview and solvers).\n"
         "Usually shipped with Door under lib/room-stack/door/.../bin/room_to_gds.\n"
         "Required when Layout File is a *.layout.room.\n"
-        "Leave empty to auto-detect (PATH, Door install, or <ROOM_PATH>/build*)."));
+        "Leave empty to auto-detect (Door next to EMStudio / build-mingw, "
+        "<ROOM_PATH>/build*, then PATH). Door sets ROOM_TO_GDS when launching EMStudio."));
     roomToGdsProp->setValue(m_preferences.value(QStringLiteral("ROOM_TO_GDS"), QString()));
     klayoutGroup->addSubProperty(roomToGdsProp);
 

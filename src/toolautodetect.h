@@ -33,7 +33,7 @@ QString findKlayoutExe();
 QString findElmerSolver();
 QString findPalaceInstallRoot();
 QString findOpenemsInstallRoot();
-/*! Locate room_to_gds under PATH and optional Room checkout (\c ROOM_PATH preference). */
+/*! Locate room_to_gds: env / Door install / ROOM_PATH build* / PATH (legacy Room/build last). */
 QString findRoomToGds(const QMap<QString, QVariant> &prefs = {});
 
 } // namespace ToolAutoDetect

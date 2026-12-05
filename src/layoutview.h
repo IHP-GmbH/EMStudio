@@ -576,12 +576,14 @@ private:
     QPoint                      m_panLast;
     QPoint                      m_pressPos;
     qreal                       m_yawDeg = 45.0;   //!< Orbit around stack Z [deg]
-    qreal                       m_pitchDeg = 30.0; //!< Orbit pitch [deg], clamped
+    qreal                       m_pitchDeg = 40.0; //!< Orbit pitch [deg], clamped
     qreal                       m_volumeCamZoom = 1.0; //!< Field+3D camera zoom (re-render, not pixmap scale)
     qreal                       m_orbitCx = 0.0;
     qreal                       m_orbitCy = 0.0;
     qreal                       m_orbitCz = 0.0;
     qreal                       m_orbitRadius = 1.0;   //!< Half 3D diagonal of the layout box [µm]
+    /*! Display-only Z scale so BEOL (~µm) is visible against XY (~100 µm). Applied in project3D. */
+    qreal                       m_iso3dZExaggeration = 1.0;
     QRectF                      m_iso3dContentRect;    //!< Projected Iso3D geometry (+ margin)
     qreal                       m_iso3dSceneHalf = 0.0; //!< Half size of the square Iso3D sceneRect
     QPointF                     m_cursorScene;

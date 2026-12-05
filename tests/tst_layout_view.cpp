@@ -662,7 +662,17 @@ void LayoutViewTest::navigationStyles_mouseAndKeys()
     QCOMPARE(view.orbitYawDeg(), 0.0);
     sendKey(view, Qt::Key_I);
     QCOMPARE(view.orbitYawDeg(), 45.0);
-    QCOMPARE(view.orbitPitchDeg(), 30.0);
+    QCOMPARE(view.orbitPitchDeg(), 40.0);
+    // F = Fit all in Iso3D (same as 2D): undoes Ctrl+wheel zoom.
+    sendKey(view, Qt::Key_3);
+    QVERIFY(view.isView3d());
+    view.setNavigationStyle(NavStyle::EMStudio);
+    const qreal fitted3d = view.transform().m11();
+    sendWheel(view, 240, Qt::ControlModifier);
+    QVERIFY(view.transform().m11() > fitted3d);
+    sendKey(view, Qt::Key_F);
+    QVERIFY(qAbs(view.transform().m11() - fitted3d) < fitted3d * 0.35);
+    QVERIFY(view.isView3d());
     sendKey(view, Qt::Key_Z);
     QVERIFY(!view.isView3d());
 
@@ -1331,6 +1341,15 @@ void LayoutViewTest::viaLimit_showsMessageInsteadOfLayout()
     view.setMaxViaPolygonsPerLayer(200);
     QVERIFY(!label->isVisible());
     QVERIFY(view.scene()->items().size() > 150);
+
+    // Weak/zero model merge + raised limit: Iso3D still display-merges dense vias (else freezes).
+    view.setViewMode(LayoutView::ViewMode::Iso3D);
+    const auto st3d = view.lastIso3dRebuildStats();
+    QVERIFY(view.isView3d());
+    QVERIFY2(st3d.mergedVias, "Iso3D must envelope-merge dense vias even when merge_polygon_size is set");
+    QVERIFY2(st3d.viaEnvelopeCount > 0 && st3d.viaEnvelopeCount < st3d.viaPolyCount / 10,
+             qPrintable(QStringLiteral("envelopes=%1 vias=%2").arg(st3d.viaEnvelopeCount).arg(st3d.viaPolyCount)));
+    QVERIFY(view.scene()->items().size() > 0);
 }
 
 /*! The 2D / 3D switch shows both options, exactly one highlighted, and clicking a side switches. */

@@ -149,6 +149,7 @@ QVector<BindingRow> bindingTable(NavStyle style)
     if (vtk)
         rows << BindingRow{l3d, tr("Zoom (drag up = in)"), tr("Right drag")};
     rows << BindingRow{l3d, tr("Select layer"), tr("Left click")}
+         << BindingRow{l3d, tr("Fit all (frame layout)"), QStringLiteral("F")}
          << BindingRow{l3d, tr("Reset camera"), QStringLiteral("R")}
          << BindingRow{l3d, tr("Isometric view"), QStringLiteral("I")}
          << BindingRow{l3d, tr("View from +X / +Y (Shift: −X / −Y)"), QStringLiteral("X · Y")}
@@ -157,7 +158,7 @@ QVector<BindingRow> bindingTable(NavStyle style)
 
     // Layout keys (2D and 3D)
     rows << BindingRow{layout, tr("Top view (2D) / 3D view"), QStringLiteral("2 · 3")}
-         << BindingRow{layout, tr("Fit layout"), QStringLiteral("F")}
+         << BindingRow{layout, tr("Fit layout / Fit all (3D)"), QStringLiteral("F")}
          << BindingRow{layout, tr("Fit everything (full Field domain)"), QStringLiteral("Home")}
          << BindingRow{layout, tr("Zoom in / out"), QStringLiteral("+ · −")}
          << BindingRow{layout, tr("Pan"), tr("Arrow keys")}

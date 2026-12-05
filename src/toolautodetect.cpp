@@ -14,6 +14,7 @@
 
 #include "wslHelper.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -38,6 +39,33 @@ QString firstExistingFile(const QStringList &candidates)
             return p;
     }
     return {};
+}
+
+bool isLegacyRoomToGdsPath(const QString &path)
+{
+    // Bare …/Room/build or …/CommonDB/build converters predate ROOMZ; Door ships
+    // the current binary next to door.exe / under build-mingw|build-door-opt64.
+    const QString p = QDir::fromNativeSeparators(path).toLower();
+    return p.contains(QStringLiteral("/room/build/room_to_gds"))
+        || p.contains(QStringLiteral("/commondb/build/room_to_gds"));
+}
+
+/*! Prefer Door/modern converters; only fall back to …/Room/build or …/CommonDB/build. */
+QString firstExistingRoomToGds(const QStringList &candidates)
+{
+    QString legacy;
+    for (const QString &c : candidates) {
+        const QString p = QDir::fromNativeSeparators(c.trimmed());
+        if (!isUsableFile(p))
+            continue;
+        if (isLegacyRoomToGdsPath(p)) {
+            if (legacy.isEmpty())
+                legacy = p;
+            continue;
+        }
+        return p;
+    }
+    return legacy;
 }
 
 bool prefEmpty(const QMap<QString, QVariant> &prefs, const QString &key)
@@ -236,6 +264,15 @@ QString normalizeRoomRoot(QString roomPath)
     return QDir::fromNativeSeparators(dir.absolutePath());
 }
 
+QString roomToGdsExeName()
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("room_to_gds.exe");
+#else
+    return QStringLiteral("room_to_gds");
+#endif
+}
+
 QString findRoomToGdsUnderRoot(const QString &roomRoot)
 {
     const QString root = normalizeRoomRoot(roomRoot);
@@ -243,16 +280,14 @@ QString findRoomToGdsUnderRoot(const QString &roomRoot)
         return {};
 
     QStringList candidates;
-#ifdef Q_OS_WIN
-    const QString exeName = QStringLiteral("room_to_gds.exe");
-#else
-    const QString exeName = QStringLiteral("room_to_gds");
-#endif
+    const QString exeName = roomToGdsExeName();
+    // Prefer Door-oriented / modern trees before a stale bare "build".
     const QStringList buildDirs = {
-        QStringLiteral("build"),
-        QStringLiteral("build-release"),
+        QStringLiteral("build-mingw"),
         QStringLiteral("build-door-opt64"),
+        QStringLiteral("build-release"),
         QStringLiteral("build-opt"),
+        QStringLiteral("build"),
     };
     for (const QString &build : buildDirs)
         candidates << QDir(root).filePath(build + QLatin1Char('/') + exeName);
@@ -268,54 +303,103 @@ QString findRoomToGdsUnderRoot(const QString &roomRoot)
     return firstExistingFile(candidates);
 }
 
+QString resolveRoomCheckoutRoot(const QMap<QString, QVariant> &prefs)
+{
+    QString root = prefs.value(QStringLiteral("ROOM_PATH")).toString().trimmed();
+    if (root.isEmpty())
+        root = qEnvironmentVariable("ROOM_PATH").trimmed();
+    if (root.isEmpty())
+        root = qEnvironmentVariable("ROOM_ROOT").trimmed();
+    return root;
+}
+
 QString findRoomToGds(const QMap<QString, QVariant> &prefs)
 {
     QStringList candidates;
+    const QString exeName = roomToGdsExeName();
+
+    // 1) Explicit override (Door sets this when launching EMStudio).
     candidates << qEnvironmentVariable("ROOM_TO_GDS");
+
+    // 2) Converter next to this EMStudio binary (bundled / same dist folder).
+    const QString appDir = QCoreApplication::applicationDirPath();
+    if (!appDir.isEmpty())
+        candidates << QDir(appDir).filePath(exeName);
+
+    // 3) Room checkout from prefs / env — modern build dirs first.
+    {
+        const QString underRoom = findRoomToGdsUnderRoot(resolveRoomCheckoutRoot(prefs));
+        if (!underRoom.isEmpty())
+            candidates << underRoom;
+    }
+
+    // 4) Door local builds (ROOMZ-aware converters live next to door.exe).
+    {
+        const QString home = QDir::homePath();
+        const QStringList doorRoots = {
+            home + QStringLiteral("/Documents/Door"),
+            home + QStringLiteral("/Door"),
+            home + QStringLiteral("/door"),
+#ifdef Q_OS_WIN
+            QStringLiteral("C:/Users/") + QDir::home().dirName() + QStringLiteral("/Documents/Door"),
+#endif
+        };
+        const QStringList doorBuilds = {
+            QStringLiteral("build-mingw"),
+            QStringLiteral("build-door-opt64"),
+            QStringLiteral("build-release"),
+            QStringLiteral("build"),
+        };
+        for (const QString &doorRoot : doorRoots) {
+            candidates << QDir(doorRoot).filePath(exeName);
+            for (const QString &build : doorBuilds)
+                candidates << QDir(doorRoot).filePath(build + QLatin1Char('/') + exeName);
+        }
+        // Sibling Door tree next to EMStudio checkout (…/Documents/EMStudio → …/Door).
+        if (!appDir.isEmpty()) {
+            QDir climb(appDir);
+            for (int i = 0; i < 4; ++i) {
+                const QString sibling = QDir(climb.absolutePath() + QStringLiteral("/../Door")).absolutePath();
+                candidates << QDir(sibling).filePath(exeName);
+                for (const QString &build : doorBuilds)
+                    candidates << QDir(sibling).filePath(build + QLatin1Char('/') + exeName);
+                if (!climb.cdUp())
+                    break;
+            }
+        }
+    }
+
+    // 5) Door / room-stack portable installs.
+    {
+        const QStringList stackRoots = {
+            QDir::homePath() + QStringLiteral("/door"),
+            QDir::homePath() + QStringLiteral("/.local"),
+            QStringLiteral("/usr/local"),
+        };
+        for (const QString &root : stackRoots) {
+            candidates << root + QStringLiteral("/bin/") + exeName;
+            candidates << root + QStringLiteral("/lib/room-stack/door/dist-bundle/bin/") + exeName;
+        }
+    }
+
+    // 6) PATH — may still point at a stale Room/build; kept after Door/RoomPath.
     candidates << QStandardPaths::findExecutable(QStringLiteral("room_to_gds"));
 #ifdef Q_OS_WIN
     candidates << QStandardPaths::findExecutable(QStringLiteral("room_to_gds.exe"));
 #endif
 
-    // Door / room-stack portable installs (converters next to door).
-    const QStringList stackRoots = {
-        QDir::homePath() + QStringLiteral("/door"),
-        QDir::homePath() + QStringLiteral("/.local"),
-        QStringLiteral("/usr/local"),
-    };
-    for (const QString &root : stackRoots) {
-        candidates << root + QStringLiteral("/bin/room_to_gds");
+    // 7) Last resort: legacy bare Room/CommonDB build trees.
+    candidates << QDir::homePath() + QStringLiteral("/Room/build/") + exeName;
+    candidates << QDir::homePath() + QStringLiteral("/Documents/Room/build/") + exeName;
 #ifdef Q_OS_WIN
-        candidates << root + QStringLiteral("/bin/room_to_gds.exe");
-#endif
-        candidates << root + QStringLiteral("/lib/room-stack/door/dist-bundle/bin/room_to_gds");
-#ifdef Q_OS_WIN
-        candidates << root + QStringLiteral("/lib/room-stack/door/dist-bundle/bin/room_to_gds.exe");
-#endif
-    }
-
-    // Source / local Room builds (repo renamed from CommonDB → Room).
-    candidates << QDir::homePath() + QStringLiteral("/Room/build/room_to_gds");
-    candidates << QDir::homePath() + QStringLiteral("/Documents/Room/build/room_to_gds");
-#ifdef Q_OS_WIN
-    candidates << QDir::homePath() + QStringLiteral("/Documents/Room/build/room_to_gds.exe");
-    candidates << QDir::homePath() + QStringLiteral("/Documents/CommonDB/build/room_to_gds.exe");
+    candidates << QDir::homePath() + QStringLiteral("/Documents/CommonDB/build/") + exeName;
 #else
-    candidates << QDir::homePath() + QStringLiteral("/CommonDB/build/room_to_gds");
-    candidates << QStringLiteral("/usr/local/bin/room_to_gds");
-    candidates << QStringLiteral("/usr/bin/room_to_gds");
+    candidates << QDir::homePath() + QStringLiteral("/CommonDB/build/") + exeName;
+    candidates << QStringLiteral("/usr/local/bin/") + exeName;
+    candidates << QStringLiteral("/usr/bin/") + exeName;
 #endif
 
-    const QString fromCommon = firstExistingFile(candidates);
-    if (!fromCommon.isEmpty())
-        return fromCommon;
-
-    const QString underRoom = findRoomToGdsUnderRoot(
-        prefs.value(QStringLiteral("ROOM_PATH")).toString());
-    if (!underRoom.isEmpty())
-        return underRoom;
-
-    return {};
+    return firstExistingRoomToGds(candidates);
 }
 
 QString findOpenemsInstallRoot()
@@ -380,7 +464,19 @@ int fillEmptyPreferences(QMap<QString, QVariant> &prefs)
 #endif
 
     setIfEmpty(prefs, QStringLiteral("KLAYOUT_EXE"), findKlayoutExe(), &n);
-    setIfEmpty(prefs, QStringLiteral("ROOM_TO_GDS"), findRoomToGds(prefs), &n);
+    {
+        const QString found = findRoomToGds(prefs);
+        const QString current = prefs.value(QStringLiteral("ROOM_TO_GDS")).toString().trimmed();
+        if (current.isEmpty()) {
+            setIfEmpty(prefs, QStringLiteral("ROOM_TO_GDS"), found, &n);
+        } else if (!found.isEmpty() && isLegacyRoomToGdsPath(current)
+                   && !isLegacyRoomToGdsPath(found)) {
+            // Replace a stuck pre-ROOMZ preference with the Door/RoomPath converter.
+            prefs.insert(QStringLiteral("ROOM_TO_GDS"),
+                         QDir::fromNativeSeparators(found));
+            ++n;
+        }
+    }
     setIfEmpty(prefs, QStringLiteral("ELMER_SOLVER_PATH"), findElmerSolver(), &n);
     // Do not invent PALACE_INSTALL_PATH when the user already runs via Script mode —
     // filling an empty install key confused enablement / Preference UI earlier.

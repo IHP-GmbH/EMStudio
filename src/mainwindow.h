@@ -443,7 +443,7 @@ private:
     static QString                  gdsFileKey(const QString &filePath);
     static bool                     readGdsFileInfo(const QString &filePath, GdsFileInfo *info);
 
-    /*! ROOM_TO_GDS preference, else room_to_gds under ROOM_PATH / PATH. */
+    /*! Env ROOM_TO_GDS (Door launch), else preference, else autodetection. */
     QString                         resolvedRoomToGdsExe() const;
     /*! Resolve Layout File to a GDS path (identity for .gds; room_to_gds for ROOM). */
     QString                         resolveLayoutGdsPath(const QString &layoutPath, QString *errorMsg = nullptr) const;

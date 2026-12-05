@@ -1,0 +1,12 @@
+Conformal D-band balun test case (Volker / APMC follow-up).
+
+Upstream: gds2palace_ihp_sg13g2/more_examples/conformal_3D_passivation
+Local copy: ../../conformal_3D_passivation/
+
+model.py = mesh 2 um design settings from palace_balun_mesh2.py
+  + SG13G2_200um_3D_passivation.xml (conformal)
+  + 3 via ports Metal3->TopMetal2, 100-200 GHz / 1 GHz
+  + Layout File = layout.room (Door default) + companion .gds
+  + Use Door-bundled room_to_gds (ROOMZ-aware) in EMStudio Preferences
+
+For 1 um final / 4 um coarse see palace_balun_mesh1.py / palace_balun_mesh4.py here.

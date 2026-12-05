@@ -72,6 +72,8 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QElapsedTimer>
+#include <QShortcut>
+#include <QKeySequence>
 #include <QHash>
 #include <QPair>
 #include <QtGlobal>
@@ -387,6 +389,16 @@ LayoutView::LayoutView(QWidget *parent)
     m_modeSwitch->setFixedSize(68, 26);
     connect(m_mode2dBtn, &QToolButton::clicked, this, [this]() { setViewMode(ViewMode::Top2D); });
     connect(m_mode3dBtn, &QToolButton::clicked, this, [this]() { setViewMode(ViewMode::Iso3D); });
+    // Clicking 2D/3D steals focus from the view — F/R/… would otherwise go nowhere.
+    // WidgetWithChildrenShortcut keeps Fit All working after the mode switch.
+    {
+        auto *fitSc = new QShortcut(QKeySequence(Qt::Key_F), this);
+        fitSc->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(fitSc, &QShortcut::activated, this, [this]() {
+            QKeyEvent ev(QEvent::KeyPress, Qt::Key_F, Qt::NoModifier);
+            handleViewKey(&ev);
+        });
+    }
 
     m_field3dBtn = new QToolButton(this);
     m_field3dBtn->setObjectName(QStringLiteral("layoutViewField3dBtn"));
@@ -2204,6 +2216,8 @@ void LayoutView::setViewMode(ViewMode mode)
         if (busy)
             QGuiApplication::restoreOverrideCursor();
     }
+    // Return keyboard focus to the canvas (mode buttons otherwise keep it).
+    setFocus(Qt::OtherFocusReason);
 }
 
 /*!*******************************************************************************************************************
@@ -2980,9 +2994,17 @@ void LayoutView::fitPreferredContent()
  **********************************************************************************************************************/
 void LayoutView::fitFullContent()
 {
-    // Iso3D: the scene is a rotation-proof square; frame the visible geometry instead.
+    // Iso3D: the scene is a rotation-proof square much larger than the geometry.
+    // fitInView(content) into a huge sceneRect is unreliable after zoom/orbit — shrink
+    // the scene to the content for the fit, then restore the square for orbit.
     if (m_viewMode == ViewMode::Iso3D && !m_fieldOn && m_iso3dContentRect.isValid()) {
-        fitInView(m_iso3dContentRect, Qt::KeepAspectRatio);
+        const QRectF content = m_iso3dContentRect;
+        const qreal half = m_iso3dSceneHalf;
+        m_scene->setSceneRect(content);
+        fitInView(content, Qt::KeepAspectRatio);
+        centerOn(content.center());
+        if (half > 0.0)
+            m_scene->setSceneRect(QRectF(-half, -half, 2 * half, 2 * half));
         return;
     }
     if (m_scene->sceneRect().isEmpty())

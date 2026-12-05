@@ -5,8 +5,13 @@ Local copy: ../../conformal_3D_passivation/
 
 model.py = mesh 2 um design settings from palace_balun_mesh2.py
   + SG13G2_200um_3D_passivation.xml (conformal)
-  + 3 via ports Metal3->TopMetal2, 100-200 GHz / 1 GHz
-  + Layout File = layout.room (Door default) + companion .gds
+  + 3 via ports Metal3->TopMetal2 on GDS layers 201/202/203, 100-200 GHz / 1 GHz
+  + Layout File = ../../….layout.room (Door default) + companion .gds beside model
   + Use Door-bundled room_to_gds (ROOMZ-aware) in EMStudio Preferences
+
+IMPORTANT — port markers 201–203:
+  gds_to_room's default KLayout OAS bridge drops those layers. Rebuild layout.room with:
+    gds_to_room --direct Balun_….gds Balun_….layout.room Balun
+  The GDS next to this model must also contain 201/202/203 (copy from the with_ports root GDS).
 
 For 1 um final / 4 um coarse see palace_balun_mesh1.py / palace_balun_mesh4.py here.

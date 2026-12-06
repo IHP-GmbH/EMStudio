@@ -18,6 +18,7 @@ private slots:
     void flattenTopCell_goldenGds_returnsPolygons();
     void flattenTopCell_missingFileOrCell_fails();
     void flattenTopCell_mirrorArraysAndTextMag_matchGdsSpec();
+    void flattenTopCell_widePath_strokesAxisAlignedSegments();
 };
 
 #endif // TST_GDSLAYOUT_H

@@ -41,6 +41,19 @@ QDoubleSpinBox *coordinateBox(QWidget *parent)
     return box;
 }
 
+QStringList metalsForCombo(const QStringList &metals, bool includeRefLayers)
+{
+    QStringList out = metals;
+    if (includeRefLayers) {
+        for (const QString &ref : {QStringLiteral("REF_FOR_TRANSISTOR"),
+                                   QStringLiteral("REF_TRANSISTOR")}) {
+            if (!out.contains(ref))
+                out << ref;
+        }
+    }
+    return out;
+}
+
 QComboBox *layerCombo(const QStringList &metals, const QString &current, QWidget *parent)
 {
     auto *combo = new QComboBox(parent);
@@ -100,8 +113,20 @@ EmMarkupPanel::EmMarkupPanel(QWidget *parent)
     m_drawRegionBtn->setToolTip(tr("Drag a rectangle in the layout (Esc cancels)."));
     m_fitBtn = new QPushButton(tr("Fit to layout"), m_regionBox);
     m_fitBtn->setObjectName(QStringLiteral("btnMarkupFitRegion"));
-    grid->addWidget(m_drawRegionBtn, 2, 0, 1, 2);
-    grid->addWidget(m_fitBtn, 2, 2, 1, 2);
+    m_previewBtn = new QPushButton(tr("Preview"), m_regionBox);
+    m_previewBtn->setObjectName(QStringLiteral("btnMarkupRegionPreview"));
+    m_previewBtn->setCheckable(true);
+    m_previewBtn->setToolTip(tr("Show only the EM region in Layout view (like SetupEM after "
+                                "klayout_em_export clips the cell). Uncheck to show the full layout."));
+    for (QPushButton *btn : {m_drawRegionBtn, m_fitBtn, m_previewBtn})
+        btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    auto *regionBtns = new QHBoxLayout;
+    regionBtns->setSpacing(6);
+    regionBtns->addWidget(m_drawRegionBtn);
+    regionBtns->addWidget(m_fitBtn);
+    regionBtns->addWidget(m_previewBtn);
+    regionBtns->addStretch(1);
+    grid->addLayout(regionBtns, 2, 0, 1, 4);
     lay->addWidget(m_regionBox);
 
     auto *portsBox = new QGroupBox(tr("Ports"), this);
@@ -190,6 +215,25 @@ EmMarkupPanel::EmMarkupPanel(QWidget *parent)
         m_updating = false;
         onRegionEdited();
     });
+    connect(m_previewBtn, &QPushButton::toggled, this, [this](bool on) {
+        if (m_updating)
+            return;
+        if (on) {
+            if (!m_regionBox->isChecked()) {
+                m_updating = true;
+                m_regionBox->setChecked(true);
+                m_updating = false;
+                onRegionEdited();
+            }
+            if (m_markup.regionUm.width() <= 0.0 || m_markup.regionUm.height() <= 0.0) {
+                m_updating = true;
+                m_previewBtn->setChecked(false);
+                m_updating = false;
+                return;
+            }
+        }
+        emit regionPreviewRequested(on);
+    });
     connect(m_ports, &QTableWidget::itemSelectionChanged, this, [this]() {
         m_removePortBtn->setEnabled(!m_ports->selectedItems().isEmpty() || m_ports->currentRow() >= 0);
         if (!m_updating)
@@ -265,6 +309,21 @@ void EmMarkupPanel::setRegion(const QRectF &regionUm)
     m_markup.regionUm = m_markup.hasRegion ? regionUm.normalized() : QRectF();
     rebuild();
     emitEdited();
+}
+
+bool EmMarkupPanel::regionPreviewOn() const
+{
+    return m_previewBtn && m_previewBtn->isChecked();
+}
+
+void EmMarkupPanel::setRegionPreviewOn(bool on)
+{
+    if (!m_previewBtn || m_previewBtn->isChecked() == on)
+        return;
+    const bool old = m_updating;
+    m_updating = true;
+    m_previewBtn->setChecked(on);
+    m_updating = old;
 }
 
 void EmMarkupPanel::addPort(EmMarkupPort port)
@@ -364,7 +423,7 @@ void EmMarkupPanel::fillPortRow(int row)
 
     auto *from = layerCombo(m_metals, p.isVia() ? p.fromLayer : p.target, m_ports);
     m_ports->setCellWidget(row, ColFrom, from);
-    auto *to = layerCombo(m_metals, p.toLayer, m_ports);
+    auto *to = layerCombo(metalsForCombo(m_metals, true), p.toLayer, m_ports);
     to->setEnabled(p.isVia());
     m_ports->setCellWidget(row, ColTo, to);
 
@@ -409,6 +468,17 @@ void EmMarkupPanel::onRegionEdited()
     m_markup.regionUm = m_markup.hasRegion
             ? QRectF(QPointF(m_x1->value(), m_y1->value()), QPointF(m_x2->value(), m_y2->value())).normalized()
             : QRectF();
+    if (!m_markup.hasRegion || m_markup.regionUm.width() <= 0.0 || m_markup.regionUm.height() <= 0.0) {
+        if (m_previewBtn && m_previewBtn->isChecked()) {
+            const bool old = m_updating;
+            m_updating = true;
+            m_previewBtn->setChecked(false);
+            m_updating = old;
+            emit regionPreviewRequested(false);
+        }
+    } else if (m_previewBtn && m_previewBtn->isChecked()) {
+        emit regionPreviewRequested(true);
+    }
     emitEdited();
 }
 

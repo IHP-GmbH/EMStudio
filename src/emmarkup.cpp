@@ -95,6 +95,17 @@ bool EmMarkupPort::decode(const QString &text, EmMarkupPort *port)
     return true;
 }
 
+bool EmMarkupPort::isSpecialRefLayer(const QString &name)
+{
+    const QString n = name.trimmed();
+    if (n.isEmpty())
+        return false;
+    // Volker klayout_em_export: device via ports terminate on a REF_* sheet, not a metal.
+    return n.compare(QStringLiteral("REF_FOR_TRANSISTOR"), Qt::CaseInsensitive) == 0
+           || n.compare(QStringLiteral("REF_TRANSISTOR"), Qt::CaseInsensitive) == 0
+           || n.startsWith(QStringLiteral("REF_"), Qt::CaseInsensitive);
+}
+
 QStringList EmMarkupPort::problems(const QStringList &metals) const
 {
     QStringList out;
@@ -104,7 +115,7 @@ QStringList EmMarkupPort::problems(const QStringList &metals) const
     for (const QString &name : names) {
         if (name.isEmpty())
             out << QStringLiteral("a layer is not set");
-        else if (!metals.isEmpty() && !metals.contains(name))
+        else if (!metals.isEmpty() && !metals.contains(name) && !isSpecialRefLayer(name))
             out << QStringLiteral("layer '%1' is not a metal of the stackup").arg(name);
     }
     if (isVia() && !fromLayer.isEmpty() && fromLayer == toLayer)

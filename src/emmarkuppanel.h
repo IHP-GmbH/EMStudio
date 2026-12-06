@@ -57,6 +57,10 @@ public:
     void                setRulerArmed(bool on);
     /*! Sets the EM region (as drawn in the layout) and emits \c markupEdited. */
     void                setRegion(const QRectF &regionUm);
+    /*! Region-only layout preview armed (checkable Preview button). */
+    bool                regionPreviewOn() const;
+    /*! Shows Preview as on/off without emitting \c regionPreviewRequested. */
+    void                setRegionPreviewOn(bool on);
     /*! Adds \a port (its number is kept if free, else the next free one) and emits \c markupEdited. */
     void                addPort(EmMarkupPort port);
     /*! Removes port \a number and emits \c markupEdited (nothing when there is no such port). */
@@ -77,6 +81,12 @@ signals:
     void                drawToolRequested(int tool);
     /*! Ruler button toggled: measure in the layout. */
     void                rulerRequested(bool on);
+    /*!
+     * \brief Preview only the EM region in Layout view (like SetupEM after Volker export).
+     *
+     * \a on true → clip the layout to the region; false → show the full cell again.
+     */
+    void                regionPreviewRequested(bool on);
 
 private:
     void                rebuild();
@@ -99,6 +109,7 @@ private:
     QDoubleSpinBox     *m_x2 = nullptr;
     QDoubleSpinBox     *m_y2 = nullptr;
     QPushButton        *m_fitBtn = nullptr;
+    QPushButton        *m_previewBtn = nullptr;
     QTableWidget       *m_ports = nullptr;
     QPushButton        *m_removePortBtn = nullptr;
     QPushButton        *m_drawRegionBtn = nullptr;

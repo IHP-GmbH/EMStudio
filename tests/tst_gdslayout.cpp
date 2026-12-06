@@ -129,3 +129,57 @@ void GdsLayoutTest::flattenTopCell_mirrorArraysAndTextMag_matchGdsSpec()
             QVERIFY2(has(1 + 20 * col, 102 + 10 * row, 4 + 20 * col, 103 + 10 * row),
                      qPrintable(QStringLiteral("AREF element col %1 row %2").arg(col).arg(row)));
 }
+
+/*!*******************************************************************************************************************
+ * \brief Wide multi-segment PATH (IHP Metal5-style guard ring) strokes as per-segment
+ *        rectangles — not one sheared outline polygon.
+ **********************************************************************************************************************/
+void GdsLayoutTest::flattenTopCell_widePath_strokesAxisAlignedSegments()
+{
+    // 10 µm-wide U-path: (0,0)→(100,0)→(100,50)→(0,50) µm, WIDTH=10000 DBU (10 µm).
+    const QVector<QPoint> centerline = {QPoint(0, 0), QPoint(100000, 0), QPoint(100000, 50000),
+                                        QPoint(0, 50000)};
+    QByteArray g;
+    g += GdsTestWriter::record(0x00, 0x02, GdsTestWriter::int16(600));
+    g += GdsTestWriter::record(0x01, 0x02, QByteArray(24, '\0'));
+    g += GdsTestWriter::record(0x02, 0x06, "LIB");
+    g += GdsTestWriter::record(0x03, 0x05, GdsTestWriter::real8(1e-3) + GdsTestWriter::real8(1e-9));
+    g += GdsTestWriter::record(0x05, 0x02, QByteArray(24, '\0'));
+    g += GdsTestWriter::record(0x06, 0x06, "TOP");
+    g += GdsTestWriter::record(0x09, 0x00); // PATH
+    g += GdsTestWriter::record(0x0D, 0x02, GdsTestWriter::int16(67));
+    g += GdsTestWriter::record(0x0E, 0x02, GdsTestWriter::int16(0));
+    g += GdsTestWriter::record(0x0F, 0x03, GdsTestWriter::int32(10000)); // WIDTH
+    g += GdsTestWriter::xy(centerline);
+    g += GdsTestWriter::record(0x11, 0x00);
+    g += GdsTestWriter::record(0x07, 0x00);
+    g += GdsTestWriter::record(0x04, 0x00);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("wide_path.gds"));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(g);
+    f.close();
+
+    QVector<GdsFlatPolygon> polys;
+    QString err;
+    QVERIFY2(GdsLayout::flattenTopCell(path, QStringLiteral("TOP"), &polys, &err), qPrintable(err));
+    QCOMPARE(polys.size(), 3); // one rectangle per segment
+
+    for (const GdsFlatPolygon &p : polys) {
+        QCOMPARE(p.layer, 67);
+        QCOMPARE(p.pointsUm.size(), 4);
+        // Every edge must be axis-aligned (no shear from the old outline walk).
+        for (int i = 0; i < p.pointsUm.size(); ++i) {
+            const QPointF a = p.pointsUm.at(i);
+            const QPointF b = p.pointsUm.at((i + 1) % p.pointsUm.size());
+            QVERIFY2(qFuzzyCompare(a.x(), b.x()) || qFuzzyCompare(a.y(), b.y()),
+                     "PATH stroke edge must be manhattan");
+        }
+        const QRectF bb = p.pointsUm.boundingRect();
+        QVERIFY2(std::abs(bb.width() - 10.0) < 1e-6 || std::abs(bb.height() - 10.0) < 1e-6,
+                 "segment thickness must equal PATH width (10 µm)");
+    }
+}

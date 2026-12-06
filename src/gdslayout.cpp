@@ -201,8 +201,8 @@ bool readAscii(QDataStream &stream, qint64 dataSize, QString *out)
  * \brief Parses a GDSII library from an open binary file into an in-memory cell map.
  *
  * Reads UNITS, structures (STRNAME…ENDSTR), and element records. PATH centre-lines are
- * converted to thin closed outlines. TEXT/NODE are skipped. On success \a cells holds
- * every structure; \a dbuMeters is the database unit in metres (default 1 nm).
+ * stroked as per-segment rectangles (width from WIDTH). TEXT/NODE are skipped. On success
+ * \a cells holds every structure; \a dbuMeters is the database unit in metres (default 1 nm).
  *
  * \param file       Open device in ReadOnly mode (a QBuffer over the file's bytes: record-wise reads from a
  *                   QFile are slow on Windows).
@@ -259,42 +259,27 @@ bool parseLibrary(QIODevice &file, QHash<QString, RawCell> *cells, double *dbuMe
                 cur->boundaries.push_back(b);
             }
         } else if (elem == ElemKind::Path) {
-            // Approximate path as a thin closed outline (centerline ± half-width).
+            // Stroke each segment as its own axis-aligned/oriented rectangle.
+            // A single "forward normals + reverse" outline shears badly on wide
+            // multi-segment PATHs (IHP Metal5/Activ guard rings are often PATH
+            // width=thousands of DBU): corners have no miter and the preview
+            // shows a trapezoid instead of a rectangular frame like KLayout.
             if (xy.size() >= 2) {
                 const double half = (width > 0) ? (0.5 * double(width)) : 0.5;
-                QVector<QPointF> outline;
-                outline.reserve(xy.size() * 2);
-                for (int i = 0; i < xy.size(); ++i) {
-                    QPointF d;
-                    if (i + 1 < xy.size())
-                        d = xy[i + 1] - xy[i];
-                    else
-                        d = xy[i] - xy[i - 1];
+                for (int i = 0; i + 1 < xy.size(); ++i) {
+                    const QPointF a = xy.at(i);
+                    const QPointF b = xy.at(i + 1);
+                    const QPointF d = b - a;
                     const double len = std::hypot(d.x(), d.y());
                     if (len < 1e-12)
                         continue;
                     const QPointF n(-d.y() / len * half, d.x() / len * half);
-                    outline.push_back(xy[i] + n);
-                }
-                for (int i = xy.size() - 1; i >= 0; --i) {
-                    QPointF d;
-                    if (i > 0)
-                        d = xy[i] - xy[i - 1];
-                    else
-                        d = xy[i + 1] - xy[i];
-                    const double len = std::hypot(d.x(), d.y());
-                    if (len < 1e-12)
-                        continue;
-                    const QPointF n(-d.y() / len * half, d.x() / len * half);
-                    outline.push_back(xy[i] - n);
-                }
-                if (outline.size() >= 3) {
-                    RawBoundary b;
-                    b.layer = layer;
-                    b.datatype = datatype;
-                    b.xy = outline;
-                    b.props = props;
-                    cur->boundaries.push_back(b);
+                    RawBoundary bound;
+                    bound.layer = layer;
+                    bound.datatype = datatype;
+                    bound.props = props;
+                    bound.xy = QVector<QPointF>{a + n, b + n, b - n, a - n};
+                    cur->boundaries.push_back(bound);
                 }
             }
         } else if (elem == ElemKind::Sref && !sname.isEmpty() && !xy.isEmpty()) {

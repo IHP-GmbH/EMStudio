@@ -1,0 +1,3 @@
+﻿Volker Muehlhaus klayout_em_export example: split_region
+Upstream: https://github.com/VolkerMuehlhaus/klayout_em_export/tree/main/examples/split_region
+Copied next to Balun_140-170G for Door / EMStudio side-by-side use.

@@ -254,6 +254,15 @@ void EmMarkupTest::problems_reportBadPorts()
     QVERIFY2(text.contains(QStringLiteral("'Metal9' is not a metal")), qPrintable(text));
     QVERIFY2(text.contains(QStringLiteral("outside the EM region")), qPrintable(text));
     QCOMPARE(m.nextFreePortNumber(), 2);
+
+    // Volker device ports: to=REF_FOR_TRANSISTOR is not a stackup metal, but allowed.
+    EmMarkupPort device;
+    QVERIFY(EmMarkupPort::decode(
+        QStringLiteral("port:dir=Z;from=Metal1;to=REF_FOR_TRANSISTOR;z0=50;v=1"), &device));
+    device.number = 4;
+    device.shapesUm << QPolygonF(QRectF(2, 2, 1, 1));
+    QVERIFY(EmMarkupPort::isSpecialRefLayer(QStringLiteral("REF_FOR_TRANSISTOR")));
+    QCOMPARE(device.problems({QStringLiteral("Metal1"), QStringLiteral("TopMetal2")}), QStringList());
 }
 
 /*!*******************************************************************************************************************

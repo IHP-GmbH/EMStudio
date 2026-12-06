@@ -46,6 +46,13 @@ struct EmMarkupPort
     QString             encode() const;
     /*! Reads settings from a property 200 text; false when it is not a port setting. */
     static bool         decode(const QString &text, EmMarkupPort *port);
+    /*!
+     * \brief klayout_em_export transistor reference sheet (not a stackup metal).
+     *
+     * Via ports may use \c REF_FOR_TRANSISTOR / \c REF_TRANSISTOR / \c REF_* as \c to —
+     * a virtual patch at the device, not a named metal in the XML stackup.
+     */
+    static bool         isSpecialRefLayer(const QString &name);
     /*! Problems of the settings (bad direction, missing / unknown / equal layers); empty when fine. */
     QStringList         problems(const QStringList &metals = {}) const;
     /*! Short description, e.g. "P1  -Z  Metal3 → TopMetal2, 50 Ω". */

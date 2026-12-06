@@ -5363,6 +5363,28 @@ void MainWindow::refreshLayoutPreview()
         }
     }
 
+    // Markup → Preview: show only the EM region (SetupEM / Volker export view).
+    if (m_markupPanel && m_markupPanel->regionPreviewOn()
+        && m_markup.hasRegion && m_markup.regionUm.width() > 0.0 && m_markup.regionUm.height() > 0.0) {
+        const QRectF region = m_markup.regionUm.normalized();
+        QMap<QPair<int, int>, QVector<QPolygonF>> byKey;
+        for (const GdsFlatPolygon &p : qAsConst(polys))
+            byKey[qMakePair(p.layer, p.datatype)] << p.pointsUm;
+        QVector<GdsFlatPolygon> clipped;
+        clipped.reserve(polys.size());
+        for (auto it = byKey.cbegin(); it != byKey.cend(); ++it) {
+            // merge=false: keep shapes separate for a faithful layout preview.
+            for (const QPolygonF &poly : EmExport::clipAndMerge(it.value(), region, false)) {
+                GdsFlatPolygon gp;
+                gp.layer = it.key().first;
+                gp.datatype = it.key().second;
+                gp.pointsUm = poly;
+                clipped.append(gp);
+            }
+        }
+        polys = clipped;
+    }
+
     m_ui->layoutView->setViaMergeSize(currentViaMergeSize());
     m_ui->layoutView->setPolygons(polys, styles, ports);
 
@@ -5615,6 +5637,20 @@ void MainWindow::setupLayoutLayerPanel()
         applyMarkup(imported, true, tr("Imported from the layout (%n port(s)); not saved yet.", nullptr,
                                        imported.ports.size()));
         pushMarkupPortsToTable(before);
+    });
+    connect(m_markupPanel, &EmMarkupPanel::regionPreviewRequested, this, [this](bool on) {
+        if (on && (!m_markup.hasRegion || m_markup.regionUm.width() <= 0.0
+                   || m_markup.regionUm.height() <= 0.0)) {
+            info(tr("Set an EM region first (Draw region or Fit to layout)."));
+            m_markupPanel->setRegionPreviewOn(false);
+            return;
+        }
+        refreshLayoutPreview();
+        if (on) {
+            info(tr("Layout preview: EM region only (%1 \u00d7 %2 \u00b5m). Uncheck Preview for the full cell.")
+                     .arg(m_markup.regionUm.width(), 0, 'f', 3)
+                     .arg(m_markup.regionUm.height(), 0, 'f', 3));
+        }
     });
 
     split->addWidget(left);

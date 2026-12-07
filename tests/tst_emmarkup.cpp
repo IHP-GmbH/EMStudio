@@ -251,8 +251,9 @@ void EmMarkupTest::problems_reportBadPorts()
     const QString text = m.problems({QStringLiteral("Metal1"), QStringLiteral("TopMetal2")}).join(QLatin1Char('\n'));
     QVERIFY2(text.contains(QStringLiteral("from and to are the same layer")), qPrintable(text));
     QVERIFY2(text.contains(QStringLiteral("number used twice")), qPrintable(text));
-    QVERIFY2(text.contains(QStringLiteral("'Metal9' is not a metal")), qPrintable(text));
-    QVERIFY2(text.contains(QStringLiteral("outside the EM region")), qPrintable(text));
+    // Out-of-region ports are omitted from the sim UI; not reported as markup problems.
+    QVERIFY2(!text.contains(QStringLiteral("Metal9")), qPrintable(text));
+    QVERIFY2(!text.contains(QStringLiteral("outside the EM region")), qPrintable(text));
     QCOMPARE(m.nextFreePortNumber(), 2);
 
     // Volker device ports: to=REF_FOR_TRANSISTOR is not a stackup metal, but allowed.

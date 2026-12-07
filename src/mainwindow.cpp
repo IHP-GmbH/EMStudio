@@ -5783,8 +5783,8 @@ void MainWindow::syncMarkupWithLayout(const QStringList &metals)
             if (EmMarkup::load(path, &loaded, &err)) {
                 const EmMarkup before = m_markup;
                 applyMarkup(loaded, false, tr("Loaded from %1.").arg(QFileInfo(path).fileName()));
-                adoptPortsTableIntoMarkup();
-                pullPortsTableIntoMarkup();
+                // Sidecar owns port settings; pushing into the Ports table. Do not pull the table
+                // back over the load (that revived stale Z0/layers from a previous model state).
                 pushMarkupPortsToTable(before);
             } else {
                 error(err);

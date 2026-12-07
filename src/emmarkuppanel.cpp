@@ -240,10 +240,10 @@ EmMarkupPanel::EmMarkupPanel(QWidget *parent)
             emit portSelected(selectedPort());
     });
     connect(m_removePortBtn, &QPushButton::clicked, this, [this]() {
-        const int row = m_ports->currentRow();
-        if (row < 0 || row >= m_markup.ports.size())
+        const int idx = portIndexAtRow(m_ports->currentRow());
+        if (idx < 0)
             return;
-        m_markup.ports.removeAt(row);
+        m_markup.ports.removeAt(idx);
         rebuild();
         emitEdited();
     });
@@ -336,9 +336,12 @@ void EmMarkupPanel::addPort(EmMarkupPort port)
     std::sort(m_markup.ports.begin(), m_markup.ports.end(),
               [](const EmMarkupPort &a, const EmMarkupPort &b) { return a.number < b.number; });
     rebuild();
-    for (int row = 0; row < m_markup.ports.size(); ++row)
-        if (m_markup.ports.at(row).number == port.number)
+    for (int row = 0; row < m_ports->rowCount(); ++row) {
+        if (portIndexAtRow(row) >= 0 && m_markup.ports.at(portIndexAtRow(row)).number == port.number) {
             m_ports->selectRow(row);
+            break;
+        }
+    }
     emitEdited();
 }
 
@@ -371,22 +374,48 @@ void EmMarkupPanel::selectPort(int number)
     const bool old = m_updating;
     m_updating = true;
     m_ports->clearSelection();
-    for (int row = 0; row < m_markup.ports.size(); ++row) {
-        if (m_markup.ports.at(row).number == number) {
+    for (int row = 0; row < m_ports->rowCount(); ++row) {
+        const int idx = portIndexAtRow(row);
+        if (idx >= 0 && m_markup.ports.at(idx).number == number) {
             m_ports->selectRow(row);
             m_ports->scrollToItem(m_ports->item(row, ColPort));
+            break;
         }
     }
-    m_removePortBtn->setEnabled(number > 0 && m_markup.port(number));
+    m_removePortBtn->setEnabled(number > 0 && m_markup.port(number) && m_markup.portInRegion(*m_markup.port(number)));
     m_updating = old;
 }
 
 int EmMarkupPanel::selectedPort() const
 {
-    const QModelIndexList rows = m_ports->selectionModel() ? m_ports->selectionModel()->selectedRows()
-                                                           : QModelIndexList();
-    const int row = !rows.isEmpty() ? rows.first().row() : -1;
-    return row >= 0 && row < m_markup.ports.size() ? m_markup.ports.at(row).number : 0;
+    const int idx = portIndexAtRow(m_ports->currentRow());
+    return idx >= 0 ? m_markup.ports.at(idx).number : 0;
+}
+
+QVector<int> EmMarkupPanel::visiblePortIndices() const
+{
+    QVector<int> out;
+    out.reserve(m_markup.ports.size());
+    for (int i = 0; i < m_markup.ports.size(); ++i) {
+        if (m_markup.portInRegion(m_markup.ports.at(i)))
+            out << i;
+    }
+    return out;
+}
+
+int EmMarkupPanel::portIndexAtRow(int row) const
+{
+    if (!m_ports || row < 0 || row >= m_ports->rowCount())
+        return -1;
+    const QTableWidgetItem *num = m_ports->item(row, ColPort);
+    if (!num)
+        return -1;
+    const int number = num->data(Qt::UserRole).toInt();
+    for (int i = 0; i < m_markup.ports.size(); ++i) {
+        if (m_markup.ports.at(i).number == number)
+            return i;
+    }
+    return -1;
 }
 
 void EmMarkupPanel::rebuild()
@@ -399,20 +428,22 @@ void EmMarkupPanel::rebuild()
         m_x2->setValue(m_markup.regionUm.right());
         m_y2->setValue(m_markup.regionUm.bottom());
     }
+    const QVector<int> visible = visiblePortIndices();
     m_ports->clearContents();
-    m_ports->setRowCount(m_markup.ports.size());
-    for (int row = 0; row < m_markup.ports.size(); ++row)
-        fillPortRow(row);
+    m_ports->setRowCount(visible.size());
+    for (int row = 0; row < visible.size(); ++row)
+        fillPortRow(row, visible.at(row));
     m_removePortBtn->setEnabled(false);
     m_updating = false;
     refreshProblems();
 }
 
-void EmMarkupPanel::fillPortRow(int row)
+void EmMarkupPanel::fillPortRow(int row, int portIndex)
 {
-    const EmMarkupPort &p = m_markup.ports.at(row);
+    const EmMarkupPort &p = m_markup.ports.at(portIndex);
     auto *num = new QTableWidgetItem(QStringLiteral("P%1").arg(p.number));
     num->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+    num->setData(Qt::UserRole, p.number);
     num->setToolTip(p.summary());
     m_ports->setItem(row, ColPort, num);
 
@@ -455,11 +486,26 @@ void EmMarkupPanel::fillPortRow(int row)
 void EmMarkupPanel::refreshProblems()
 {
     const QStringList list = problems();
-    m_problems->setText(list.isEmpty() ? QString() : QStringLiteral("\u2717 ") + list.join(QStringLiteral("\n\u2717 ")));
-    m_problems->setVisible(!list.isEmpty());
-    for (int row = 0; row < m_markup.ports.size(); ++row)
-        if (QTableWidgetItem *num = m_ports->item(row, ColPort))
-            num->setToolTip(m_markup.ports.at(row).summary());
+    const int hidden = m_markup.ports.size() - visiblePortIndices().size();
+    QString text;
+    if (hidden > 0)
+        text = tr("%n port(s) outside the EM region (hidden).", nullptr, hidden);
+    if (!list.isEmpty()) {
+        if (!text.isEmpty())
+            text += QLatin1Char('\n');
+        text += QStringLiteral("\u2717 ") + list.join(QStringLiteral("\n\u2717 "));
+    }
+    m_problems->setText(text);
+    m_problems->setVisible(!text.isEmpty());
+    m_problems->setStyleSheet(list.isEmpty()
+                                      ? QStringLiteral("color: #606060;")
+                                      : QStringLiteral("color: #c00000;"));
+    for (int row = 0; row < m_ports->rowCount(); ++row) {
+        const int idx = portIndexAtRow(row);
+        if (idx >= 0)
+            if (QTableWidgetItem *num = m_ports->item(row, ColPort))
+                num->setToolTip(m_markup.ports.at(idx).summary());
+    }
 }
 
 void EmMarkupPanel::onRegionEdited()
@@ -479,14 +525,16 @@ void EmMarkupPanel::onRegionEdited()
     } else if (m_previewBtn && m_previewBtn->isChecked()) {
         emit regionPreviewRequested(true);
     }
+    rebuild();
     emitEdited();
 }
 
 void EmMarkupPanel::onPortRowEdited(int row)
 {
-    if (row < 0 || row >= m_markup.ports.size())
+    const int idx = portIndexAtRow(row);
+    if (idx < 0)
         return;
-    EmMarkupPort &p = m_markup.ports[row];
+    EmMarkupPort &p = m_markup.ports[idx];
     auto *dir = qobject_cast<QComboBox *>(m_ports->cellWidget(row, ColDir));
     auto *from = qobject_cast<QComboBox *>(m_ports->cellWidget(row, ColFrom));
     auto *to = qobject_cast<QComboBox *>(m_ports->cellWidget(row, ColTo));

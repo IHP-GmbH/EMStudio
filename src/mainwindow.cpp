@@ -5781,9 +5781,11 @@ void MainWindow::syncMarkupWithLayout(const QStringList &metals)
             EmMarkup loaded;
             QString err;
             if (EmMarkup::load(path, &loaded, &err)) {
+                const EmMarkup before = m_markup;
                 applyMarkup(loaded, false, tr("Loaded from %1.").arg(QFileInfo(path).fileName()));
                 adoptPortsTableIntoMarkup();
                 pullPortsTableIntoMarkup();
+                pushMarkupPortsToTable(before);
             } else {
                 error(err);
                 applyMarkup(EmMarkup(), false, err);
@@ -5791,6 +5793,7 @@ void MainWindow::syncMarkupWithLayout(const QStringList &metals)
         } else if (!m_markup.isEmpty() && m_markup.layoutFile == layoutFile && m_markup.cell == cell) {
             // Same layout under a new model name (Save As): the markup goes along.
             applyMarkup(m_markup, true, tr("Not saved beside this model yet."));
+            pushMarkupPortsToTable(EmMarkup());
         } else {
             applyMarkup(EmMarkup(), false, tr("No markup yet."));
         }
@@ -5799,6 +5802,9 @@ void MainWindow::syncMarkupWithLayout(const QStringList &metals)
     // klayout_em_export markup in the layout: scanned once per flattened layout.
     if (m_flatPolysKey == m_markupLayoutKey) {
         adoptPortsTableIntoMarkup();
+        // Model load / UI rebuild can leave the Ports table empty while markup already has ports.
+        if (m_ui && m_ui->tblPorts && m_ui->tblPorts->rowCount() == 0 && !m_markup.ports.isEmpty())
+            pushMarkupPortsToTable(EmMarkup());
         return;
     }
     m_markupLayoutKey = m_flatPolysKey;
@@ -5811,11 +5817,14 @@ void MainWindow::syncMarkupWithLayout(const QStringList &metals)
         imported.cell = cell;
         for (const QString &w : qAsConst(warnings))
             info(tr("Markup import: %1").arg(w));
+        const EmMarkup before = m_markup;
         applyMarkup(imported, true, tr("Taken from the klayout_em_export markup in the layout (%n port(s)); "
                                        "Save keeps it beside the model.", nullptr, imported.ports.size()));
-        pullPortsTableIntoMarkup();
+        pushMarkupPortsToTable(before);
     }
     adoptPortsTableIntoMarkup();
+    if (m_ui && m_ui->tblPorts && m_ui->tblPorts->rowCount() == 0 && !m_markup.ports.isEmpty())
+        pushMarkupPortsToTable(EmMarkup());
 }
 
 bool MainWindow::saveMarkup()
@@ -6144,10 +6153,22 @@ void MainWindow::pushMarkupPortsToTable(const EmMarkup &before)
     m_blockPortChanges = true;
     bool changed = false;
 
-    for (const EmMarkupPort &old : before.ports) {
-        if (m_markup.port(old.number))
+    // Same rule as EmExport / Markup panel: with an EM region, only in-region ports get a row.
+    QSet<int> want;
+    for (const EmMarkupPort &p : m_markup.ports) {
+        if (m_markup.portInRegion(p))
+            want.insert(p.number);
+    }
+
+    QSet<int> known;
+    for (const EmMarkupPort &old : before.ports)
+        known.insert(old.number);
+    for (const EmMarkupPort &p : m_markup.ports)
+        known.insert(p.number);
+    for (int number : known) {
+        if (want.contains(number))
             continue;
-        const int row = portsTableRow(old.number);
+        const int row = portsTableRow(number);
         if (row >= 0) {
             m_ui->tblPorts->removeRow(row);
             changed = true;
@@ -6168,8 +6189,7 @@ void MainWindow::pushMarkupPortsToTable(const EmMarkup &before)
 
     QVector<PortInfo> added;
     for (const EmMarkupPort &p : m_markup.ports) {
-        const EmMarkupPort *old = before.port(p.number);
-        if (old && old->encode() == p.encode())
+        if (!want.contains(p.number))
             continue;
         PortInfo pi;
         pi.portnumber = p.number;
@@ -6180,11 +6200,15 @@ void MainWindow::pushMarkupPortsToTable(const EmMarkup &before)
         pi.toLayer = tableLayer(p.isVia() ? p.toLayer : p.target);
         const int row = portsTableRow(p.number);
         if (row < 0) {
+            // Missing row must be added even when encode() matches \a before (load / empty table).
             pi.sourceLayer = QString::number(200 + p.number);
             pi.sourceIsNumber = true;
             added << pi;
             continue;
         }
+        const EmMarkupPort *old = before.port(p.number);
+        if (old && old->encode() == p.encode())
+            continue;
         m_ui->tblPorts->item(row, 1)->setText(QString::number(pi.voltage, 'g', 12));
         m_ui->tblPorts->item(row, 2)->setText(QString::number(pi.z0, 'g', 12));
         setCombo(qobject_cast<QComboBox *>(m_ui->tblPorts->cellWidget(row, 4)), pi.fromLayer);

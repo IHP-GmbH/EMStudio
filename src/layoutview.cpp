@@ -642,6 +642,8 @@ int LayoutView::markupPortAt(const QPoint &pos) const
         return 0;
     for (int i = m_markup.ports.size() - 1; i >= 0; --i) {
         const EmMarkupPort &port = m_markup.ports.at(i);
+        if (!m_markup.portInRegion(port))
+            continue;
         for (const QPolygonF &shape : port.shapesUm) {
             const QRectF b = shape.boundingRect();
             const QRect view = QRect(mapFromScene(QPointF(b.left(), -b.bottom())),
@@ -853,6 +855,9 @@ void LayoutView::addMarkupItems(QRectF *bounds)
     }
 
     for (const EmMarkupPort &port : m_markup.ports) {
+        // Match Markup / Ports / EmExport: with an EM region, hide ports outside it.
+        if (!m_markup.portInRegion(port))
+            continue;
         QRectF portBox;
         for (const QPolygonF &shape : port.shapesUm) {
             const QPolygonF scenePoly = toScene(shape);

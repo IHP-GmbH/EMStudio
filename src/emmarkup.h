@@ -91,6 +91,13 @@ struct EmMarkup
     const EmMarkupPort     *port(int number) const;
     /*! Smallest unused port number (1..99), 0 when all are taken. */
     int                     nextFreePortNumber() const;
+    /*!
+     * \brief True when \a port is used with the current EM region (same rule as EmExport).
+     *
+     * With no region (or an empty one), every port counts. With a region, every shape center must
+     * lie inside it; ports without shapes are excluded.
+     */
+    bool                    portInRegion(const EmMarkupPort &port) const;
     /*! Problems of the whole markup (per-port problems, duplicate numbers, ports outside the region). */
     QStringList             problems(const QStringList &metals = {}) const;
 

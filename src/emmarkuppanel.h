@@ -91,7 +91,10 @@ signals:
 private:
     void                rebuild();
     void                refreshProblems();
-    void                fillPortRow(int row);
+    /*! Fills table \a row from markup port \a portIndex; stores the port number in Qt::UserRole. */
+    void                fillPortRow(int row, int portIndex);
+    int                 portIndexAtRow(int row) const;
+    QVector<int>        visiblePortIndices() const;
     void                onRegionEdited();
     void                onPortRowEdited(int row);
     void                emitEdited();

@@ -166,6 +166,20 @@ int EmMarkup::nextFreePortNumber() const
     return 0;
 }
 
+bool EmMarkup::portInRegion(const EmMarkupPort &port) const
+{
+    if (!hasRegion || regionUm.width() <= 0.0 || regionUm.height() <= 0.0)
+        return true;
+    if (port.shapesUm.isEmpty())
+        return false;
+    const QRectF grown = regionUm.adjusted(-1e-6, -1e-6, 1e-6, 1e-6);
+    for (const QPolygonF &shape : port.shapesUm) {
+        if (!grown.contains(shape.boundingRect().center()))
+            return false;
+    }
+    return true;
+}
+
 QStringList EmMarkup::problems(const QStringList &metals) const
 {
     QStringList out;
@@ -176,17 +190,11 @@ QStringList EmMarkup::problems(const QStringList &metals) const
         if (seen.contains(p.number))
             out << QStringLiteral("P%1: number used twice").arg(p.number);
         seen.insert(p.number);
+        // Ports outside the region are left out of the simulation UI; do not treat that as an error.
+        if (!portInRegion(p))
+            continue;
         for (const QString &problem : p.problems(metals))
             out << QStringLiteral("P%1: %2").arg(p.number).arg(problem);
-        if (hasRegion) {
-            const QRectF grown = regionUm.adjusted(-1e-6, -1e-6, 1e-6, 1e-6);
-            for (const QPolygonF &shape : p.shapesUm) {
-                if (!grown.contains(shape.boundingRect().center())) {
-                    out << QStringLiteral("P%1: outside the EM region").arg(p.number);
-                    break;
-                }
-            }
-        }
     }
     if (hasRegion && (regionUm.width() <= 0.0 || regionUm.height() <= 0.0))
         out << QStringLiteral("the EM region is empty");

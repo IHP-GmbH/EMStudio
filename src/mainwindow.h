@@ -634,7 +634,8 @@ private:
      * \brief Carries markup port edits into the model's Ports table (rows matched by port number).
      *
      * Changed ports update their row, new ports get a row (source layer 200 + number), ports gone since
-     * \a before lose their row. Other rows are left alone.
+     * \a before lose their row. With an EM region set, only ports inside the region get a row (same rule
+     * as EmExport). Other rows are left alone.
      */
     void                            pushMarkupPortsToTable(const EmMarkup &before);
     /*!

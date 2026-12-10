@@ -2786,12 +2786,13 @@ void LayoutView::loadViewModeFromSettings()
 {
     QSettings settings = emstudioSettings();
     settings.beginGroup(QStringLiteral("LayoutPreview"));
-    const bool v3d = settings.value(QStringLiteral("view3d"), false).toBool();
+    // Always open Top2D: Iso3D is slow on via-dense GDS; the user switches after load.
+    // view3d is still written when they toggle 3D (saveViewModeToSettings), but not applied here.
     const bool showTemp = settings.value(QStringLiteral("fieldShowTemp"), true).toBool();
     settings.endGroup();
     // Field mode isn't restored: the Fields page turns it on (MainWindow::placeLayoutPane).
     m_fieldOn = false;
-    m_viewMode = v3d ? ViewMode::Iso3D : ViewMode::Top2D;
+    m_viewMode = ViewMode::Top2D;
     if (m_fieldTempChk) {
         const QSignalBlocker block(m_fieldTempChk);
         m_fieldTempChk->setChecked(showTemp);

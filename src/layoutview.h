@@ -46,7 +46,8 @@
  * unmapped layers (e.g. port markers 201/202) are shown with a distinct port style.
  * Floating 2D/3D and Field controls (top-right): Iso3D extrudes from stack
  * \c zmin/\c zmax; Field shows a Z-clip heatmap (pane stays 2D; 3D opens PyVista).
- * Choices are stored under QSettings LayoutPreview/view3d and viewField.
+ * The 2D/3D choice is stored under QSettings LayoutPreview/view3d when the user toggles;
+ * the view always opens in Top2D (Iso3D is opt-in after load).
  *
  * Interaction:
  * - Left-click a polygon to highlight it and emit \c layerClicked.

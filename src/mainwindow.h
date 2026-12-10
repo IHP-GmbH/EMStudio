@@ -985,6 +985,8 @@ private:
     QString                         m_layoutPreviewPurposes; //!< Datatypes the preview was built with ("0,2")
     int                             m_layoutPreviewHold = 0;        //!< > 0: refreshLayoutPreview() only marks pending
     bool                            m_layoutPreviewPending = false; //!< A refresh was asked for while held
+    bool                            m_regionPreviewWanted = false;  //!< QSettings LayoutPreview/regionPreview (kept if markup not ready yet)
+    bool                            m_layoutPreviewLoad2d = false;  //!< Next refresh forces Top2D (model load); Ctrl+S must not
 #ifdef EMSTUDIO_TESTING
     int                             m_layoutPreviewRefreshCount = 0; //!< Preview builds (test hook)
 #endif

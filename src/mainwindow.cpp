@@ -340,6 +340,7 @@ MainWindow::MainWindow(QWidget *parent)
     updateOutputPageVisibility();
 
     loadSettings();
+    restoreMarkupPreviewFromSettings();
     initRecentMenu();
     setupSettingsPanel();
     setupGlobalShortcuts();
@@ -3468,8 +3469,9 @@ void MainWindow::saveSettings()
                                   ? m_substrateIso3d : m_ui->layoutView->isView3d());
             settings.remove(QStringLiteral("viewField"));
         }
-        if (m_markupPanel)
-            settings.setValue(QStringLiteral("regionPreview"), m_markupPanel->regionPreviewOn());
+        // Prefer the remembered toggle: the Preview button is off until markup/region exists,
+        // and writing that temporary off would clear LayoutPreview/regionPreview on Save/exit.
+        settings.setValue(QStringLiteral("regionPreview"), m_regionPreviewWanted);
         settings.endGroup();
     }
 }
@@ -3566,17 +3568,20 @@ void MainWindow::loadSettings()
     // Export WSL distro (even if empty -> clears env var)
     exportWslDistroToEnv(m_preferences);
 
-    if (m_layoutLayerPanel) {
+    {
         settings.beginGroup(QStringLiteral("LayoutPreview"));
-        const bool usedOnly = settings.value(QStringLiteral("usedLayersOnly"), true).toBool();
-        const bool emOnly = settings.value(QStringLiteral("emLayersOnly"), false).toBool();
-        const bool showCoords = settings.value(QStringLiteral("showCoordinates"), true).toBool();
+        m_regionPreviewWanted = settings.value(QStringLiteral("regionPreview"), false).toBool();
+        if (m_layoutLayerPanel) {
+            const bool usedOnly = settings.value(QStringLiteral("usedLayersOnly"), true).toBool();
+            const bool emOnly = settings.value(QStringLiteral("emLayersOnly"), false).toBool();
+            const bool showCoords = settings.value(QStringLiteral("showCoordinates"), true).toBool();
+            m_layoutLayerPanel->setUsedLayersOnly(usedOnly);
+            m_layoutLayerPanel->setEmLayersOnly(emOnly);
+            m_layoutLayerPanel->setShowCoordinates(showCoords);
+            if (m_ui && m_ui->layoutView)
+                m_ui->layoutView->setShowCoordinates(showCoords);
+        }
         settings.endGroup();
-        m_layoutLayerPanel->setUsedLayersOnly(usedOnly);
-        m_layoutLayerPanel->setEmLayersOnly(emOnly);
-        m_layoutLayerPanel->setShowCoordinates(showCoords);
-        if (m_ui && m_ui->layoutView)
-            m_ui->layoutView->setShowCoordinates(showCoords);
     }
 }
 
@@ -5150,8 +5155,12 @@ void MainWindow::refreshLayoutPreview()
                 polys.append(p);
     }
 
-    // Keep the user's 2D/3D preference (LayoutPreview/view3d). Forcing Top2D here used to
-    // overwrite that setting on every model load / Preview refresh.
+    // Model open starts in Top2D (fast); Ctrl+S / Preview refresh must keep Iso3D if the user is there.
+    if (m_layoutPreviewLoad2d) {
+        m_layoutPreviewLoad2d = false;
+        if (m_ui->layoutView->isView3d())
+            m_ui->layoutView->setViewMode(LayoutView::ViewMode::Top2D);
+    }
 
     // Keep stack metals + any unmapped layers (ports 201/202, etc.).
     // (No filter: LayoutView styles known layers; unmapped get a port color.)
@@ -5366,7 +5375,23 @@ void MainWindow::refreshLayoutPreview()
         }
     }
 
-    // Prefer the saved Preview toggle once markup (with region) is available.
+    // Sidecar markup (with EM region) is needed before Preview clipping; syncMarkupWithLayout
+    // normally runs after setPolygons and was too late for the first build after reopen.
+    // Peek only — leave m_markupPath alone so syncMarkupWithLayout still runs its load/ports path.
+    {
+        const QString sidecar = EmMarkup::sidecarPath(currentPythonScriptPath());
+        if (sidecar != m_markupPath) {
+            if (!sidecar.isEmpty() && QFileInfo::exists(sidecar)) {
+                EmMarkup loaded;
+                QString err;
+                if (EmMarkup::load(sidecar, &loaded, &err))
+                    m_markup = loaded;
+            } else {
+                // Do not clip this layout with the previous model's EM region.
+                m_markup = EmMarkup();
+            }
+        }
+    }
     restoreMarkupPreviewFromSettings();
 
     // Markup → Preview: show only the EM region (SetupEM / Volker export view).
@@ -5651,6 +5676,7 @@ void MainWindow::setupLayoutLayerPanel()
             m_markupPanel->setRegionPreviewOn(false);
             return;
         }
+        m_regionPreviewWanted = on;
         {
             QSettings settings = emstudioSettings();
             settings.beginGroup(QStringLiteral("LayoutPreview"));
@@ -5779,24 +5805,14 @@ void MainWindow::restoreMarkupPreviewFromSettings()
 {
     if (!m_markupPanel)
         return;
-    QSettings settings = emstudioSettings();
-    settings.beginGroup(QStringLiteral("LayoutPreview"));
-    const bool wantPreview = settings.value(QStringLiteral("regionPreview"), false).toBool();
-    settings.endGroup();
+    // Only light the Preview button when the EM region exists. Do not clear m_regionPreviewWanted
+    // (or the button preference) while markup is still loading — that used to make Save/exit
+    // persist regionPreview=false and lose Preview across reopen.
     const bool canPreview = m_markup.hasRegion && m_markup.regionUm.width() > 0.0
             && m_markup.regionUm.height() > 0.0;
-    const bool on = wantPreview && canPreview;
-    if (m_markupPanel->regionPreviewOn() == on)
-        return;
-    m_markupPanel->setRegionPreviewOn(on);
-    // Sidecar markup (with region) often lands after the first layout preview build, so the
-    // Preview button would look ON while the view stayed unclipped. Rebuild once after load.
-    if (on) {
-        QTimer::singleShot(0, this, [this]() {
-            if (m_markupPanel && m_markupPanel->regionPreviewOn())
-                refreshLayoutPreview();
-        });
-    }
+    const bool on = m_regionPreviewWanted && canPreview;
+    if (m_markupPanel->regionPreviewOn() != on)
+        m_markupPanel->setRegionPreviewOn(on);
 }
 
 void MainWindow::syncMarkupWithLayout(const QStringList &metals)
@@ -7692,6 +7708,8 @@ QString MainWindow::stackupDialogStartDir() const
  **********************************************************************************************************************/
 void MainWindow::clearModelInputs()
 {
+    // New / open model: always rebuild the layout in Top2D (Iso3D is slow). Ctrl+S must not.
+    m_layoutPreviewLoad2d = true;
     {
         QSignalBlocker blocker(m_ui->txtGdsFile);
         m_ui->txtGdsFile->clear();

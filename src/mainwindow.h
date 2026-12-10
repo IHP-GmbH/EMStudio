@@ -602,6 +602,8 @@ private:
     void                            syncMarkupWithLayout(const QStringList &metals = {});
     /*! Shows \a markup in the Markup tab and the layout overlay. */
     void                            applyMarkup(const EmMarkup &markup, bool dirty, const QString &status);
+    /*! Restores Markup Preview from QSettings LayoutPreview/regionPreview (EM region stays in markup). */
+    void                            restoreMarkupPreviewFromSettings();
     /*! Writes the markup sidecar of the current model; false (with a message) without a model path. */
     bool                            saveMarkup();
     /*! EM layout written by the Markup export: \c <model dir>/<model>_em.gds; empty without a model path. */

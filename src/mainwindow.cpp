@@ -3456,16 +3456,20 @@ void MainWindow::saveSettings()
     }
     settings.endGroup();
 
-    if (m_layoutLayerPanel) {
+    if (m_layoutLayerPanel || m_markupPanel) {
         settings.beginGroup(QStringLiteral("LayoutPreview"));
-        settings.setValue(QStringLiteral("usedLayersOnly"), m_layoutLayerPanel->usedLayersOnly());
-        settings.setValue(QStringLiteral("emLayersOnly"), m_layoutLayerPanel->emLayersOnly());
-        settings.setValue(QStringLiteral("showCoordinates"), m_layoutLayerPanel->showCoordinates());
+        if (m_layoutLayerPanel) {
+            settings.setValue(QStringLiteral("usedLayersOnly"), m_layoutLayerPanel->usedLayersOnly());
+            settings.setValue(QStringLiteral("emLayersOnly"), m_layoutLayerPanel->emLayersOnly());
+            settings.setValue(QStringLiteral("showCoordinates"), m_layoutLayerPanel->showCoordinates());
+        }
         if (m_ui && m_ui->layoutView) {
             settings.setValue(QStringLiteral("view3d"), m_layoutOnFieldsPage
                                   ? m_substrateIso3d : m_ui->layoutView->isView3d());
             settings.remove(QStringLiteral("viewField"));
         }
+        if (m_markupPanel)
+            settings.setValue(QStringLiteral("regionPreview"), m_markupPanel->regionPreviewOn());
         settings.endGroup();
     }
 }
@@ -5146,9 +5150,8 @@ void MainWindow::refreshLayoutPreview()
                 polys.append(p);
     }
 
-    // Model load always uses Top2D first — Iso3D is slow on via-dense GDS; user can switch after.
-    if (m_ui->layoutView->isView3d())
-        m_ui->layoutView->setViewMode(LayoutView::ViewMode::Top2D);
+    // Keep the user's 2D/3D preference (LayoutPreview/view3d). Forcing Top2D here used to
+    // overwrite that setting on every model load / Preview refresh.
 
     // Keep stack metals + any unmapped layers (ports 201/202, etc.).
     // (No filter: LayoutView styles known layers; unmapped get a port color.)
@@ -5362,6 +5365,9 @@ void MainWindow::refreshLayoutPreview()
             }
         }
     }
+
+    // Prefer the saved Preview toggle once markup (with region) is available.
+    restoreMarkupPreviewFromSettings();
 
     // Markup → Preview: show only the EM region (SetupEM / Volker export view).
     if (m_markupPanel && m_markupPanel->regionPreviewOn()
@@ -5645,6 +5651,12 @@ void MainWindow::setupLayoutLayerPanel()
             m_markupPanel->setRegionPreviewOn(false);
             return;
         }
+        {
+            QSettings settings = emstudioSettings();
+            settings.beginGroup(QStringLiteral("LayoutPreview"));
+            settings.setValue(QStringLiteral("regionPreview"), on);
+            settings.endGroup();
+        }
         refreshLayoutPreview();
         if (on) {
             info(tr("Layout preview: EM region only (%1 \u00d7 %2 \u00b5m). Uncheck Preview for the full cell.")
@@ -5652,6 +5664,7 @@ void MainWindow::setupLayoutLayerPanel()
                      .arg(m_markup.regionUm.height(), 0, 'f', 3));
         }
     });
+    restoreMarkupPreviewFromSettings();
 
     split->addWidget(left);
     split->addWidget(m_layoutSideTabs);
@@ -5759,6 +5772,23 @@ void MainWindow::applyMarkup(const EmMarkup &markup, bool dirty, const QString &
         if (m_ui && m_ui->layoutView)
             m_markupPanel->selectPort(m_ui->layoutView->selectedMarkupPort());
     }
+    restoreMarkupPreviewFromSettings();
+}
+
+void MainWindow::restoreMarkupPreviewFromSettings()
+{
+    if (!m_markupPanel)
+        return;
+    QSettings settings = emstudioSettings();
+    settings.beginGroup(QStringLiteral("LayoutPreview"));
+    const bool wantPreview = settings.value(QStringLiteral("regionPreview"), false).toBool();
+    settings.endGroup();
+    const bool canPreview = m_markup.hasRegion && m_markup.regionUm.width() > 0.0
+            && m_markup.regionUm.height() > 0.0;
+    const bool on = wantPreview && canPreview;
+    if (m_markupPanel->regionPreviewOn() == on)
+        return;
+    m_markupPanel->setRegionPreviewOn(on);
 }
 
 void MainWindow::syncMarkupWithLayout(const QStringList &metals)

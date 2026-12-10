@@ -5789,6 +5789,14 @@ void MainWindow::restoreMarkupPreviewFromSettings()
     if (m_markupPanel->regionPreviewOn() == on)
         return;
     m_markupPanel->setRegionPreviewOn(on);
+    // Sidecar markup (with region) often lands after the first layout preview build, so the
+    // Preview button would look ON while the view stayed unclipped. Rebuild once after load.
+    if (on) {
+        QTimer::singleShot(0, this, [this]() {
+            if (m_markupPanel && m_markupPanel->regionPreviewOn())
+                refreshLayoutPreview();
+        });
+    }
 }
 
 void MainWindow::syncMarkupWithLayout(const QStringList &metals)

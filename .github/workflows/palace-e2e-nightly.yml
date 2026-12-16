@@ -37,6 +37,11 @@ jobs:
       - name: Verify ROOM checkout
         run: test -f .deps/Room/CMakeLists.txt
 
+      - name: Drop flaky Microsoft apt sources
+        run: |
+          chmod +x scripts/ci_drop_flaky_apt_sources.sh
+          ./scripts/ci_drop_flaky_apt_sources.sh
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:

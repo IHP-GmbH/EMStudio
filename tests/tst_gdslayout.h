@@ -19,6 +19,7 @@ private slots:
     void flattenTopCell_missingFileOrCell_fails();
     void flattenTopCell_mirrorArraysAndTextMag_matchGdsSpec();
     void flattenTopCell_widePath_strokesAxisAlignedSegments();
+    void flattenTopCell_pathBendsAndEnds_keepMetal(); //!< EMStudio #60
 };
 
 #endif // TST_GDSLAYOUT_H

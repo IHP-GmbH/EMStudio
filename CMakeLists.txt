@@ -282,6 +282,7 @@ if(EMSTUDIO_HAS_ROOM)
     target_compile_definitions(EMStudio PRIVATE EMSTUDIO_HAS_ROOM=1)
     target_include_directories(EMStudio PRIVATE
         "${EMSTUDIO_ROOM_SOURCE_DIR}/src"
+        "${EMSTUDIO_ROOM_SOURCE_DIR}/utils"
         "${CMAKE_BINARY_DIR}/_deps/commondb-build/generated"
     )
     target_link_libraries(EMStudio PRIVATE ROOM::room)

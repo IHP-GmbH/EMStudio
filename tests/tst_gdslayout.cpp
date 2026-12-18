@@ -8,6 +8,7 @@
 #include "tst_gdslayout.h"
 
 #include <QtTest/QtTest>
+#include <QFile>
 #include <QTemporaryDir>
 #include <cmath>
 
@@ -166,8 +167,9 @@ void GdsLayoutTest::flattenTopCell_widePath_strokesAxisAlignedSegments()
     QVector<GdsFlatPolygon> polys;
     QString err;
     QVERIFY2(GdsLayout::flattenTopCell(path, QStringLiteral("TOP"), &polys, &err), qPrintable(err));
-    QCOMPARE(polys.size(), 3); // one rectangle per segment
+    QCOMPARE(polys.size(), 5); // three segments and two outer corners
 
+    int segments = 0;
     for (const GdsFlatPolygon &p : polys) {
         QCOMPARE(p.layer, 67);
         QCOMPARE(p.pointsUm.size(), 4);
@@ -179,7 +181,101 @@ void GdsLayoutTest::flattenTopCell_widePath_strokesAxisAlignedSegments()
                      "PATH stroke edge must be manhattan");
         }
         const QRectF bb = p.pointsUm.boundingRect();
-        QVERIFY2(std::abs(bb.width() - 10.0) < 1e-6 || std::abs(bb.height() - 10.0) < 1e-6,
-                 "segment thickness must equal PATH width (10 µm)");
+        if (std::abs(bb.width() - 10.0) < 1e-6 || std::abs(bb.height() - 10.0) < 1e-6)
+            ++segments;
     }
+    QCOMPARE(segments, 3);
+}
+
+namespace {
+
+QByteArray pathLibrary(const QVector<QPoint> &center, int width, int pathType, int bgnExt, int endExt)
+{
+    QByteArray g;
+    g += GdsTestWriter::record(0x00, 0x02, GdsTestWriter::int16(600));
+    g += GdsTestWriter::record(0x01, 0x02, QByteArray(24, '\0'));
+    g += GdsTestWriter::record(0x02, 0x06, "LIB");
+    g += GdsTestWriter::record(0x03, 0x05, GdsTestWriter::real8(1e-3) + GdsTestWriter::real8(1e-9));
+    g += GdsTestWriter::record(0x05, 0x02, QByteArray(24, '\0'));
+    g += GdsTestWriter::record(0x06, 0x06, "TOP");
+    g += GdsTestWriter::record(0x09, 0x00);
+    g += GdsTestWriter::record(0x0D, 0x02, GdsTestWriter::int16(134));
+    g += GdsTestWriter::record(0x0E, 0x02, GdsTestWriter::int16(0));
+    g += GdsTestWriter::record(0x0F, 0x03, GdsTestWriter::int32(width));
+    if (pathType != 0)
+        g += GdsTestWriter::record(0x21, 0x02, GdsTestWriter::int16(pathType));
+    if (pathType == 4) {
+        g += GdsTestWriter::record(0x30, 0x03, GdsTestWriter::int32(bgnExt));
+        g += GdsTestWriter::record(0x31, 0x03, GdsTestWriter::int32(endExt));
+    }
+    g += GdsTestWriter::xy(center);
+    g += GdsTestWriter::record(0x11, 0x00);
+    g += GdsTestWriter::record(0x07, 0x00);
+    g += GdsTestWriter::record(0x04, 0x00);
+    return g;
+}
+
+bool covered(const QVector<GdsFlatPolygon> &polys, const QPointF &p)
+{
+    for (const GdsFlatPolygon &poly : polys) {
+        if (poly.pointsUm.containsPoint(p, Qt::OddEvenFill) || poly.pointsUm.containsPoint(p, Qt::WindingFill))
+            return true;
+        // A point exactly on an edge is part of the metal.
+        for (int i = 0; i < poly.pointsUm.size(); ++i) {
+            const QPointF a = poly.pointsUm.at(i);
+            const QPointF b = poly.pointsUm.at((i + 1) % poly.pointsUm.size());
+            const QPointF d = b - a;
+            const double len2 = d.x() * d.x() + d.y() * d.y();
+            if (len2 < 1e-18)
+                continue;
+            const double t = ((p.x() - a.x()) * d.x() + (p.y() - a.y()) * d.y()) / len2;
+            if (t < -1e-9 || t > 1.0 + 1e-9)
+                continue;
+            const QPointF q = a + t * d;
+            if (std::hypot(p.x() - q.x(), p.y() - q.y()) < 1e-6)
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+/*!*******************************************************************************************************************
+ * \brief PATH bends keep the outer corner, and path types 1, 2 and 4 keep the end metal (EMStudio #60).
+ **********************************************************************************************************************/
+void GdsLayoutTest::flattenTopCell_pathBendsAndEnds_keepMetal()
+{
+    const QVector<QPoint> bend = {QPoint(0, 0), QPoint(60000, 0), QPoint(60000, 50000)};
+    auto load = [](const QByteArray &g, QVector<GdsFlatPolygon> *polys) {
+        QTemporaryDir dir;
+        if (!dir.isValid())
+            return false;
+        const QString path = dir.filePath(QStringLiteral("path.gds"));
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(g) != g.size())
+            return false;
+        f.close();
+        QString err;
+        return GdsLayout::flattenTopCell(path, QStringLiteral("TOP"), polys, &err);
+    };
+
+    QVector<GdsFlatPolygon> flat;
+    QVERIFY(load(pathLibrary(bend, 8000, 0, 0, 0), &flat));
+    QVERIFY2(covered(flat, QPointF(63, -3)), "90 degree bend lost the outer corner");
+    QVERIFY2(covered(flat, QPointF(30, 0)), "straight part of the path is missing");
+    QVERIFY2(!covered(flat, QPointF(-2, 0)), "flat path end grew past the centre-line end");
+
+    QVERIFY(load(pathLibrary(bend, 8000, 2, 0, 0), &flat));
+    QVERIFY2(covered(flat, QPointF(-3, 0)), "path type 2 did not extend the start by half the width");
+    QVERIFY2(covered(flat, QPointF(60, 53)), "path type 2 did not extend the end by half the width");
+    QVERIFY2(covered(flat, QPointF(63, -3)), "path type 2 lost the outer corner");
+
+    QVERIFY(load(pathLibrary(bend, 8000, 4, 5000, 5000), &flat));
+    QVERIFY2(covered(flat, QPointF(-4, 0)), "path type 4 did not apply BGNEXTN");
+    QVERIFY2(covered(flat, QPointF(60, 54)), "path type 4 did not apply ENDEXTN");
+
+    QVERIFY(load(pathLibrary(bend, 8000, 1, 0, 0), &flat));
+    QVERIFY2(covered(flat, QPointF(-3, 0)), "path type 1 did not add a round start cap");
+    QVERIFY2(covered(flat, QPointF(60, 53)), "path type 1 did not add a round end cap");
 }

@@ -52,9 +52,10 @@ namespace GdsLayout {
 /*!*******************************************************************************************************************
  * \brief Flattens the named top cell of a GDSII file into micrometre polygons.
  *
- * Parses BOUNDARY and BOX elements (PATH approximated as a thin outline) and
- * recursively resolves SREF/AREF with STRANS/MAG/ANGLE. Output polygons use
- * the library database unit converted to µm.
+ * Reads the file with Room's GDS importer. BOUNDARY and BOX become polygons;
+ * PATH is stroked from Room's width, end extensions and round flag, including
+ * bend corners. Instances keep Room's orientation and magnification. Output
+ * polygons use the layout database unit converted to µm.
  *
  * \param filePath  Path to the binary GDSII file.
  * \param topCell   Structure name to flatten (must exist in the file).

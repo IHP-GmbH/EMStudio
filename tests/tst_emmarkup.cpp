@@ -404,6 +404,15 @@ void EmMarkupTest::clipAndMerge_mergesClipsAndOpensHoles()
     QVERIFY(std::abs(totalArea(merged) - 36.0) < 1e-6);
     QCOMPARE(EmExport::clipAndMerge(overlapping, QRectF(), false).size(), 2);
 
+    // Same overlap with the second box wound the other way, as a mirrored cell does.
+    QPolygonF mirrored(QRectF(8, 0, 10, 2));
+    std::reverse(mirrored.begin(), mirrored.end());
+    const QVector<QPolygonF> opposite = {QPolygonF(QRectF(0, 0, 10, 2)), mirrored};
+    merged = EmExport::clipAndMerge(opposite, QRectF(), true);
+    QCOMPARE(merged.size(), 1);
+    QVERIFY2(std::abs(totalArea(merged) - 36.0) < 1e-6,
+             qPrintable(QStringLiteral("opposite winding cut the overlap: %1").arg(totalArea(merged))));
+
     const QVector<QPolygonF> clipped = EmExport::clipAndMerge(overlapping, QRectF(QPointF(-1, -1), QPointF(5, 1)), true);
     QCOMPARE(clipped.size(), 1);
     QVERIFY(std::abs(totalArea(clipped) - 5.0) < 1e-6);

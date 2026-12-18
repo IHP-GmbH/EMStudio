@@ -254,7 +254,12 @@ QVector<QPolygonF> EmExport::clipAndMerge(const QVector<QPolygonF> &polys, const
     for (const QPolygonF &poly : polys) {
         if (!clip.isNull() && !clip.intersects(poly.boundingRect()))
             continue;
-        all.addPolygon(poly);
+        // Mirroring reverses polygon direction. WindingFill then cancels the overlap
+        // (+1 − 1 = 0) and the shared metal is cut out (EMStudio #61).
+        QPolygonF oriented = poly;
+        if (signedArea(oriented) < 0.0)
+            std::reverse(oriented.begin(), oriented.end());
+        all.addPolygon(oriented);
         all.closeSubpath();
     }
     if (all.isEmpty())

@@ -384,7 +384,8 @@ must go through these managers, not the stock `QtVariantEditorFactory`.
 - C++17, Qt 5.15 (CI uses 5.15.2). Some code has `QT_VERSION >= 6` branches; keep
   them compiling. `DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000`.
 - Every source file starts with the GPL-3.0-or-later header block (copy it from
-  an existing file).
+  an existing file). Files under `extension/` use the BSD-3-Clause Doxygen
+  header instead.
 - Doxygen comments in the existing style: a `/*!*****…***/` banner with `\brief`,
   `\param`, `\return` above each function, in the .cpp. A `Doxyfile` is in the root.
 - Headers declare members in aligned columns (type, then name at a fixed column),

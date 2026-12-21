@@ -644,7 +644,7 @@ Full inventory (source tree and shipped binaries): [THIRD_PARTY_NOTICES.md](THIR
 **In the source tree**
 
 - **QtPropertyBrowser** (`QtPropertyBrowser/`) — Nokia Qt Solutions; LGPL-2.1 + Nokia Qt LGPL Exception 1.1, or GPL-3.0 (see `QtPropertyBrowser/LICENSE.*`). Not “BSD-like”.
-- **Property editors** (`extension/`) — maintained with EMStudio under GPL-3.0-or-later (historically based on a Qt Quarterly sample; see the notices file).
+- **Property editors** (`extension/`) — BSD-3-Clause (see the file headers and the notices file). EMStudio itself remains GPL-3.0-or-later.
 - **Icons** — KLayout / Doxygen artwork where noted in the notices file.
 
 **Shipped with CI / installer binaries** (not exhaustive): Qt 5.15 (LGPL) and Qt Charts (GPL), ICU on Linux portable builds, Windows ANGLE/Mesa/`D3Dcompiler`/MinGW runtime, and on Windows the bundled Field viewer Python (`PySide6-Essentials`, VTK, PyVista, NumPy, SciPy, …). Solver tools (openEMS, Palace, Elmer, …) are not shipped.

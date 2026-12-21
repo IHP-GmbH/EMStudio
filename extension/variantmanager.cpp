@@ -1,24 +1,39 @@
-/************************************************************************
- *  EMStudio – GUI tool for setting up, running and analysing
- *  electromagnetic simulations with IHP PDKs.
+/*!*******************************************************************************************************************
+ * \file variantmanager.cpp
+ * \brief Implementation of VariantManager.
+ *
+ *  Property-browser editors maintained as part of EMStudio.
  *
  *  Copyright (C) 2023–2026 IHP Authors
  *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
+ *  SPDX-License-Identifier: BSD-3-Clause
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions are met:
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *  1. Redistributions of source code must retain the above copyright notice,
+ *     this list of conditions and the following disclaimer.
  *
- *  Property-browser editors maintained as part of EMStudio (GPL-3.0-or-later; portions BSD-3-Clause).
- ************************************************************************/
+ *  2. Redistributions in binary form must reproduce the above copyright notice,
+ *     this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ *  3. Neither the name of the copyright holder nor the names of its
+ *     contributors may be used to endorse or promote products derived from
+ *     this software without specific prior written permission.
+ *
+ *  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ *  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ *  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ *  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+ *  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ *  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ *  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ *  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ *  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ *  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *  POSSIBILITY OF SUCH DAMAGE.
+ **********************************************************************************************************************/
 
 #include <cmath>
 
@@ -33,11 +48,13 @@ class FilePathPropertyType
 
 Q_DECLARE_METATYPE(FilePathPropertyType)
 
+/*! \brief Returns the QMetaType id of the file-path property. */
 int VariantManager::filePathTypeId()
 {
     return qMetaTypeId<FilePathPropertyType>();
 }
 
+/*! \brief Accepts the file-path type in addition to the base types. */
 bool VariantManager::isPropertyTypeSupported(int propertyType) const
 {
     if (propertyType == filePathTypeId())
@@ -45,6 +62,7 @@ bool VariantManager::isPropertyTypeSupported(int propertyType) const
     return QtVariantPropertyManager::isPropertyTypeSupported(propertyType);
 }
 
+/*! \brief Stores file-path properties as strings. */
 int VariantManager::valueType(int propertyType) const
 {
     if (propertyType == filePathTypeId())
@@ -52,6 +70,7 @@ int VariantManager::valueType(int propertyType) const
     return QtVariantPropertyManager::valueType(propertyType);
 }
 
+/*! \brief Returns the stored file-path string. */
 QVariant VariantManager::value(const QtProperty *property) const
 {
     if (theValues.contains(property))
@@ -59,6 +78,7 @@ QVariant VariantManager::value(const QtProperty *property) const
     return QtVariantPropertyManager::value(property);
 }
 
+/*! \brief Adds a filter attribute to file-path properties. */
 QStringList VariantManager::attributes(int propertyType) const
 {
     if (propertyType == filePathTypeId()) {
@@ -69,6 +89,7 @@ QStringList VariantManager::attributes(int propertyType) const
     return QtVariantPropertyManager::attributes(propertyType);
 }
 
+/*! \brief The filter attribute is a string. */
 int VariantManager::attributeType(int propertyType, const QString &attribute) const
 {
     if (propertyType == filePathTypeId()) {
@@ -79,6 +100,7 @@ int VariantManager::attributeType(int propertyType, const QString &attribute) co
     return QtVariantPropertyManager::attributeType(propertyType, attribute);
 }
 
+/*! \brief Returns the stored filter of a file-path property. */
 QVariant VariantManager::attributeValue(const QtProperty *property, const QString &attribute)
 {
     if (theValues.contains(property)) {
@@ -89,6 +111,7 @@ QVariant VariantManager::attributeValue(const QtProperty *property, const QStrin
     return QtVariantPropertyManager::attributeValue(property, attribute);
 }
 
+/*! \brief Formats a double as a compact mantissa and exponent. */
 static inline QString formatScientificCompact(double v, int mantissaSigDigits = 2)
 {
     if (v == 0.0)
@@ -109,6 +132,7 @@ static inline QString formatScientificCompact(double v, int mantissaSigDigits = 
     return m + e;
 }
 
+/*! \brief Shows file paths as text and large or small doubles in compact scientific notation. */
 QString VariantManager::valueText(const QtProperty *property) const
 {
     if (propertyType(property) == QVariant::Double) {
@@ -139,6 +163,7 @@ QString VariantManager::valueText(const QtProperty *property) const
 }
 
 
+/*! \brief Stores a file-path string, otherwise uses the base manager. */
 void VariantManager::setValue(QtProperty *property, const QVariant &val)
 {
     if (theValues.contains(property)) {
@@ -161,6 +186,7 @@ void VariantManager::setValue(QtProperty *property, const QVariant &val)
     QtVariantPropertyManager::setValue(property, val);
 }
 
+/*! \brief Stores the filter attribute of a file-path property. */
 void VariantManager::setAttribute(QtProperty *property,
                 const QString &attribute, const QVariant &val)
 {
@@ -185,6 +211,7 @@ void VariantManager::setAttribute(QtProperty *property,
     QtVariantPropertyManager::setAttribute(property, attribute, val);
 }
 
+/*! \brief Creates empty file-path data for a new property. */
 void VariantManager::initializeProperty(QtProperty *property)
 {
     if (propertyType(property) == filePathTypeId())
@@ -192,6 +219,7 @@ void VariantManager::initializeProperty(QtProperty *property)
     QtVariantPropertyManager::initializeProperty(property);
 }
 
+/*! \brief Drops stored file-path data for a removed property. */
 void VariantManager::uninitializeProperty(QtProperty *property)
 {
     theValues.remove(property);

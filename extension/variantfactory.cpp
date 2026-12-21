@@ -1,24 +1,39 @@
-/************************************************************************
- *  EMStudio – GUI tool for setting up, running and analysing
- *  electromagnetic simulations with IHP PDKs.
+/*!*******************************************************************************************************************
+ * \file variantfactory.cpp
+ * \brief Implementation of VariantFactory.
+ *
+ *  Property-browser editors maintained as part of EMStudio.
  *
  *  Copyright (C) 2023–2026 IHP Authors
  *
- *  This program is free software: you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation, either version 3 of the License, or
- *  (at your option) any later version.
+ *  SPDX-License-Identifier: BSD-3-Clause
  *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions are met:
  *
- *  You should have received a copy of the GNU General Public License
- *  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *  1. Redistributions of source code must retain the above copyright notice,
+ *     this list of conditions and the following disclaimer.
  *
- *  Property-browser editors maintained as part of EMStudio (GPL-3.0-or-later; portions BSD-3-Clause).
- ************************************************************************/
+ *  2. Redistributions in binary form must reproduce the above copyright notice,
+ *     this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ *  3. Neither the name of the copyright holder nor the names of its
+ *     contributors may be used to endorse or promote products derived from
+ *     this software without specific prior written permission.
+ *
+ *  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ *  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ *  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ *  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+ *  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ *  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ *  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ *  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ *  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ *  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ *  POSSIBILITY OF SUCH DAMAGE.
+ **********************************************************************************************************************/
 
 #include <QDebug>
     #include <QComboBox>
@@ -31,6 +46,7 @@
 
     #include "QtPropertyBrowser/SciDoubleSpinBox.h"
 
+    /*! \brief Deletes the FileEdit widgets created by this factory. */
     VariantFactory::~VariantFactory()
     {
         QList<FileEdit *> editors = theEditorToProperty.keys();
@@ -39,6 +55,7 @@
             delete it.next();
     }
 
+    /*! \brief Connects value and attribute changes, then the base factory. */
     void VariantFactory::connectPropertyManager(QtVariantPropertyManager *manager)
     {
         connect(manager, SIGNAL(valueChanged(QtProperty *, const QVariant &)),
@@ -48,6 +65,7 @@
         QtVariantEditorFactory::connectPropertyManager(manager);
     }
 
+    /*! \brief Creates a FileEdit or SciDoubleSpinBox for the property type. */
     QWidget *VariantFactory::createEditor(QtVariantPropertyManager *manager,
                                           QtProperty *property,
                                           QWidget *parent)
@@ -121,6 +139,7 @@
         return QtVariantEditorFactory::createEditor(manager, property, parent);
     }
 
+    /*! \brief Disconnects the manager from this factory. */
     void VariantFactory::disconnectPropertyManager(QtVariantPropertyManager *manager)
     {
         disconnect(manager, SIGNAL(valueChanged(QtProperty *, const QVariant &)),
@@ -130,6 +149,7 @@
         QtVariantEditorFactory::disconnectPropertyManager(manager);
     }
 
+    /*! \brief Pushes the new value into the open editors. */
     void VariantFactory::slotPropertyChanged(QtProperty *property,
                     const QVariant &value)
     {
@@ -150,6 +170,7 @@
             itEditor.next()->setFilePath(value.toString());
     }
 
+    /*! \brief Applies double attributes or the file filter to open editors. */
     void VariantFactory::slotPropertyAttributeChanged(QtProperty *property,
                 const QString &attribute, const QVariant &value)
     {
@@ -174,6 +195,7 @@
             itEditor.next()->setFilter(value.toString());
     }
 
+    /*! \brief Writes the FileEdit value back into the property. */
     void VariantFactory::slotSetValue(const QString &value)
     {
         QObject *object = sender();
@@ -221,6 +243,7 @@
         }
     }
 
+    /*! \brief Drops a destroyed FileEdit from the factory maps. */
     void VariantFactory::slotEditorDestroyed(QObject *object)
     {
         QMap<FileEdit *, QtProperty *>::ConstIterator itEditor =
@@ -239,6 +262,7 @@
         }
     }
 
+    /*! \brief Copies decimals, range and step onto a SciDoubleSpinBox. */
     void VariantFactory::applyDoubleAttributes(SciDoubleSpinBox* w,
                                                QtVariantPropertyManager* mgr,
                                                QtProperty* prop)
@@ -274,6 +298,7 @@
         // qDebug() << prop->propertyName() << "dec" << decimals << "min" << minimum << "max" << maximum;
     }
 
+    /*! \brief Writes the spin-box value back into the property. */
     void VariantFactory::slotSetDoubleValue(double v)
     {
         QObject *object = sender();
@@ -288,6 +313,7 @@
         mgr->setValue(property, v);
     }
 
+    /*! \brief Drops a destroyed spin box from the factory maps. */
     void VariantFactory::slotDoubleEditorDestroyed(QObject *object)
     {
         SciDoubleSpinBox *editor = static_cast<SciDoubleSpinBox*>(object);

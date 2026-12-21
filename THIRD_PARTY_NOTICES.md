@@ -27,15 +27,13 @@ EMStudio keeps local bug fixes in this copy (see `AGENTS.md` §8).
 File-path / colour / keyword editors and `VariantManager` /
 `VariantFactory` used by the settings grid and Preferences.
 
-These modules are distributed as part of EMStudio under **GPL-3.0-or-later**
-(IHP Authors). They started from the Qt Quarterly “file path” property
-editor sample (Trolltech 2006), which was **GPL-2.0-only** (or Qt
-Commercial). The present sources have been extensively modified for
-EMStudio (extra editor kinds, SciDoubleSpinBox, WSL-aware paths, HiDPI,
-etc.) and no longer carry the GPL-2.0-only banner.
+These files are **BSD-3-Clause**. Each source file carries the
+BSD-3-Clause notice. EMStudio as a whole remains GPL-3.0-or-later.
 
-If a counsel review requires a strict clean-room rewrite of any remaining
-shared structure, open a follow-up issue.
+They started from the Qt Quarterly “file path” property editor sample
+(Trolltech 2006). The present sources have been extensively modified for
+EMStudio (extra editor kinds, SciDoubleSpinBox, WSL-aware paths, HiDPI,
+etc.).
 
 ### Artwork
 

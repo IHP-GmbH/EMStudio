@@ -440,6 +440,10 @@ must go through these managers, not the stock `QtVariantEditorFactory`.
   table; the test injects one port so `setupSimulation` / `runSimulation` run. The Qt golden tests
   only compare text; this catches an expected script that couldn't run. Keep `workflow_standins.api`
   in step with the real packages when the templates use new calls.
+- Port de-embedding of `scripts/combine_extend_snp.py`: `python -m pytest
+  tests/python/test_port_inductance.py` (numpy; the tests that run the script also need scikit-rf
+  and skip without it). Not in CI. The port handling follows gds2palace's script of the same name:
+  a fix there belongs here too.
 - Python tests for the field scripts: `python -m pytest tests/python` (needs
   pyvista; the viewer tests also need PySide6 + pyvistaqt, run with
   `QT_QPA_PLATFORM=offscreen`). They build small synthetic dumps; they are not

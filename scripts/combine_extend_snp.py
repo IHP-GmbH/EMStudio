@@ -7,10 +7,14 @@
 # updated 13-Nov-2025 Mue: added simple de-embedding of parasitic port inductance (flat ribbon calculation)
 # updated 26-Nov-2025 Mue: also read Elmer FEM files
 # updated 10-Sep-2026: optional feeder de-embed via negative TL (feeder_length in port_information.json)
+# updated 28-Dec-2026: estimated port inductance: exact formula for a flat strip. The old one was only right for narrow
+#   ports and far too large for ports much wider than long (width 10 x length: 3 times)
+# updated 28-Dec-2026: port de-embedding: each port gets its own inductance and feeder (before, all were in series at
+#   port 1), elements of one port are in parallel, tube ports keep their inductance (as in gds2palace)
 
 import os,re, json, math
 import skrf as rf
-from   skrf.network import connect
+from   skrf.circuit import Circuit
 import numpy as np
 
 
@@ -237,10 +241,14 @@ def extrapolate_to_DC (snp_filename):
 
 def flat_strip_inductance(length, width, thickness, unit):
     """
-       Flat Wire Inductor Calculator
-       The original for this equation is by F.E. Terman and can be found in the Radio Engineers Handbook, McGraw-Hill, New York, 1945.
+       Partial self-inductance in H of a flat strip with uniform current, for any ratio of length to width:
+       A. E. Ruehli, "Inductance Calculations in a Complex Integrated Circuit Environment", IBM Journal of Research and
+       Development, vol. 16, no. 5, pp. 470-481, 1972 (strip without thickness; a small one is added to the width).
+       Until December 2026: Terman's formula for a long ribbon, 0.5 + 0.2235*width/length instead of the terms below.
+       It is right for narrow strips only: 3 times too large for width = 10 x length, 80 times for 50 x length.
     """
-    return 2e-7* length * unit * (math.log(2*length/(width+thickness)) + 0.5 + 0.2235*(width+thickness)/length)
+    u = length / (width + thickness)
+    return 2e-7 * length * unit * (math.asinh(u) + u * math.asinh(1/u) + (u**3 + 1 - (1 + u*u)**1.5) / (3*u))
 
 
 
@@ -266,16 +274,24 @@ def port_deembedding (snp_filename, port_info_available, port_info_data):
 
         # calculate parasitic port inductance for all ports
         Lport = {}
+        # tube ports (via port shape drawn with area) stand for a real conductor, e.g. a copper pillar:
+        # their inductance belongs to the result and is not removed
+        tube_ports = set()
         feeder_by_port = {}
         portlist = port_info_data["ports"]
         for port in portlist:
             portnum = port.get("portnumber", None)    
             length  = port.get("length", None)
             width   = port.get("width", None)
-            if (length is not None) and (width is not None) and (portnum is not None):
+            if port.get("tube", False):
+                tube_ports.add(str(portnum))
+            elif (length is not None) and (width is not None) and (portnum is not None):
                 thickness = 0 # Palace ports are 2D sheets with no thickness
                 L = flat_strip_inductance(length, width, thickness, unit)
-                # store into dict for this port number, just in case the port numbers in the file are in wrong sorting order
+                # store into dict for this port number, just in case the port numbers in the file are in wrong sorting order;
+                # a multielement port has one entry per element: the elements are in parallel, so are their inductances
+                if str(portnum) in Lport:
+                    L = 1.0 / (1.0 / Lport[str(portnum)] + 1.0 / L)
                 Lport[str(portnum)]=L
 
             if portnum is not None and port.get("feeder_length") is not None:
@@ -285,34 +301,37 @@ def port_deembedding (snp_filename, port_info_available, port_info_data):
                     "er": float(port.get("feeder_er", 1.0)),
                 }
 
-        # convert the dict with port L into a list, to have the final values in correct order
-        L_values = []
-        for key in Lport.keys():
-            L_values.append(-Lport[key])
-
-        # load SnP data and apply negative series L at each port        
+        # load SnP data and apply negative series L at each port
         ntwk  = rf.Network(snp_filename)
         freq = ntwk.frequency
 
         # Create a Media object (needed for Media.inductor)
         media = rf.media.DefinedGammaZ0(frequency=freq, z0=50)
 
-        for n,L in enumerate(L_values):
-            print(f'Cascading L= {L*1e12:.2f} pH at port {n+1}')
-            # series inductor
-            inductor = media.inductor(L=L)
-            # cascade with the main network 
-            # due to internal renumbering the new port always appears at the end
-            # after iterating over all ports we have the correct order again
-            ntwk = connect(inductor, 0, ntwk, 0)
+        # Build the de-embedding circuit with explicit, named connections:
+        # external port n -- negative feeder TL (optional) -- negative series L -- simulated port n
+        # Chaining skrf connect() instead renumbers the remaining ports on every call (it put the L values and
+        # feeders of all ports at port 1 before). The values are looked up by port number.
+        simulated = ntwk.copy()
+        simulated.name = 'simulated'
+        connections = []
+        for n in range(ntwk.nports):
+            key = str(n+1)
+            node = (simulated, n)
 
-        # Optional: cascade negative TL for each feeder (reference plane → DUT).
-        # Port order follows the JSON "ports" list / Lport key order used above.
-        if feeder_by_port:
-            # Match the same key iteration order as L_values
-            for n, key in enumerate(Lport.keys()):
-                if key not in feeder_by_port:
-                    continue
+            if key in Lport:
+                L = -Lport[key]
+                print(f'Cascading L= {L*1e12:.2f} pH at port {n+1}')
+                inductor = media.inductor(L=L, name=f'L{n+1}')
+                connections.append([(inductor, 1), node])
+                node = (inductor, 0)
+            elif key in tube_ports:
+                print(f'Port {n+1} is a tube port that stands for a conductor, no port L removed')
+            else:
+                print(f'No geometry data for port {n+1}, no port L removed')
+
+            # Optional: cascade negative TL for the feeder (reference plane → DUT)
+            if key in feeder_by_port:
                 fd = feeder_by_port[key]
                 phys_m = fd["length"] * unit
                 er = max(fd["er"], 1e-6)
@@ -321,8 +340,17 @@ def port_deembedding (snp_filename, port_info_available, port_info_data):
                 media_f = rf.media.DefinedGammaZ0(frequency=freq, z0=z0)
                 print(f'Cascading feeder line L={fd["length"]:.3f} (unit) '
                       f'er_eff={er:.3f} elec={elec_m*1e6:.2f} um, Z0={z0:g} Ohm at port {n+1}')
-                line = media_f.line(d=-elec_m, unit='m')
-                ntwk = connect(line, 0, ntwk, 0)
+                line = media_f.line(d=-elec_m, unit='m', name=f'TL{n+1}')
+                connections.append([(line, 1), node])
+                node = (line, 0)
+
+            port = Circuit.Port(freq, name=f'P{n+1}', z0=ntwk.z0[:, n])
+            connections.append([(port, 0), node])
+        ntwk = Circuit(connections).network
+        if not np.allclose(ntwk.z0, ntwk.z0[0, 0]):
+            # scikit-rf writes Touchstone files with one reference impedance only
+            print('Ports have different impedances, de-embedded file is written with 50 Ohm for all ports')
+            ntwk.renormalize(50)
 
         filename, file_extension = os.path.splitext(snp_filename)
         out_filename = filename + '_deembedded' # without extension

@@ -640,15 +640,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      - name: Install test deps (numpy + pytest)
+      - name: Install test deps (numpy + pytest + scikit-rf)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy pytest
+          python -m pip install numpy pytest scikit-rf
 
-      - name: Run Python tests (model converter, golden scripts)
+      - name: Run Python tests (model converter, golden scripts, Touchstone post-process)
         run: |
           # Field-viewer tests need pyvista / PySide6 and are not run here.
-          python -m pytest -v tests/python/test_convert_loose.py tests/python/test_golden_scripts.py
+          python -m pytest -v tests/python/test_convert_loose.py tests/python/test_golden_scripts.py tests/python/test_port_inductance.py tests/python/test_dc_point.py
 
   build-windows:
     runs-on: windows-latest

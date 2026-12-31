@@ -11,6 +11,7 @@
 #   ports and far too large for ports much wider than long (width 10 x length: 3 times)
 # updated 28-Dec-2026: port de-embedding: each port gets its own inductance and feeder (before, all were in series at
 #   port 1), elements of one port are in parallel, tube ports keep their inductance (as in gds2palace)
+# updated 31-Dec-2026: DC extrapolation keeps the simulated frequency points; feeder lines use the real propagation constant
 
 import os,re, json, math
 import skrf as rf
@@ -209,7 +210,47 @@ def traverse_directories(path, level=0):
 
 # ----------------------
 
-# extrapolate down to DC 
+# extrapolate down to DC
+
+def write_touchstone(ntwk, out_filename, skrf_comment):
+    """Write Touchstone in dB. Ports with different real impedances keep one R value per port."""
+    z0 = ntwk.z0[0]
+    if np.allclose(ntwk.z0, z0[0]):
+        ntwk.write_touchstone(out_filename, skrf_comment=skrf_comment, form='db', write_noise=True)
+        return
+    if not np.allclose(ntwk.z0, z0) or np.any(np.abs(z0.imag) > 0):
+        raise ValueError('port impedances that change with frequency or are complex cannot be written to a '
+                         'Touchstone file with one impedance per port')
+    one_impedance = ntwk.copy()
+    one_impedance.z0 = z0[0]        # label only: the S-parameters are not renormalized
+    one_impedance.write_touchstone(out_filename, skrf_comment=skrf_comment, form='db', write_noise=True)
+    with open(out_filename, 'r') as f:
+        lines = f.readlines()
+    option_lines = [n for n, line in enumerate(lines) if line.startswith('#')]
+    head, found, _ = lines[option_lines[0]].rstrip().rpartition(' R ')
+    if len(option_lines) != 1 or not found:
+        raise ValueError(f'unexpected option line in {out_filename}')
+    lines[option_lines[0]] = head + ' R ' + ' '.join(f'{value.real:g}' for value in z0) + '\n'
+    with open(out_filename, 'w') as f:
+        f.writelines(lines)
+
+
+def network_with_dc_point(nw):
+    """Return the network with a 0 Hz point in front of the unchanged simulated data.
+
+    The 0 Hz value is extrapolated from the first two frequencies, linear in magnitude
+    and unwrapped phase, and its imaginary part is dropped. scikit-rf's
+    extrapolate_to_dc() is not used: it also resamples the whole sweep onto a uniform grid.
+    """
+    if nw.f[0] == 0:
+        return nw.copy()
+    s2, f2 = nw.s[:2], nw.f[:2]
+    mag, rad = np.abs(s2), np.unwrap(np.angle(s2), axis=0)
+    t = -f2[0] / (f2[1] - f2[0])
+    dc = ((mag[0] + t * (mag[1] - mag[0])) * np.exp(1j * (rad[0] + t * (rad[1] - rad[0])))).real
+    return rf.Network(frequency=rf.Frequency.from_f(np.insert(nw.frequency.f_scaled, 0, 0.0), unit=nw.frequency.unit),
+                      s=np.insert(nw.s, 0, dc, axis=0), z0=np.insert(nw.z0, 0, nw.z0[0], axis=0))
+
 
 def extrapolate_to_DC (snp_filename):
     nw = rf.Network(snp_filename)
@@ -218,16 +259,12 @@ def extrapolate_to_DC (snp_filename):
     # check if we have point below 1 GHz, otherwise exit
     if nw.frequency.npoints > 20:
         if nw.frequency.start <= 1e9:
-            if True: # nw.frequency.npoints > 50:
-                # extrapolate to DC
-                extrapolated = nw.extrapolate_to_dc(points=None, dc_sparam=None,  kind='cubic', coords='polar')
-                filename, file_extension = os.path.splitext(snp_filename)
-                out_filename = filename + '_dc' # without extension
-                extrapolated.write_touchstone(out_filename, skrf_comment='DC point added by extrapolation', form='db', write_noise=True)
-                returnval = out_filename
-                print('Created file with DC extrapolation: ', out_filename,'\n')
-            else:
-                print('Not enough frequency points, skipping DC extrapolation')    
+            extrapolated = network_with_dc_point(nw)
+            filename, file_extension = os.path.splitext(snp_filename)
+            out_filename = filename + '_dc' # without extension; write_touchstone adds it
+            write_touchstone(extrapolated, out_filename, skrf_comment='DC point added by extrapolation')
+            returnval = out_filename
+            print('Created file with DC extrapolation: ', out_filename,'\n')
         else:
             print('No data at low frequency, skipping DC extrapolation')    
     else:
@@ -337,7 +374,9 @@ def port_deembedding (snp_filename, port_info_available, port_info_data):
                 er = max(fd["er"], 1e-6)
                 elec_m = phys_m * math.sqrt(er)
                 z0 = fd["z0"] if fd["z0"] > 0 else 50.0
-                media_f = rf.media.DefinedGammaZ0(frequency=freq, z0=z0)
+                # feeder_er is already in elec_m; gamma is the free-space propagation constant.
+                media_f = rf.media.DefinedGammaZ0(
+                    frequency=freq, z0=z0, gamma=1j * 2 * np.pi * freq.f / 299792458)
                 print(f'Cascading feeder line L={fd["length"]:.3f} (unit) '
                       f'er_eff={er:.3f} elec={elec_m*1e6:.2f} um, Z0={z0:g} Ohm at port {n+1}')
                 line = media_f.line(d=-elec_m, unit='m', name=f'TL{n+1}')
